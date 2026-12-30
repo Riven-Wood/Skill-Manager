@@ -1,0 +1,76 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const engine=process.argv[2]||'webkit';
+const playwright=createRequire(import.meta.url)('playwright');
+const project=new URL(process.argv.includes('--bundle')?'../../Skill Manager.app/Contents/Resources/app/':'../',import.meta.url);
+const {startServer}=await import(new URL('src/server.mjs',project));
+const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'sm-startup-')));
+let server,browser;
+try{
+  server=await startServer({home,root:path.join(home,'store'),watch:false,dispatch:false});
+  const m=server.manager;
+  const dir=path.join(m.repo('default').path,'sample');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir,'SKILL.md'),'---\nname: sample\ndescription: 查找资料\n---\n正文');
+  m.scan();
+  browser=await playwright[engine].launch();
+  const page=await browser.newPage({viewport:{width:850,height:570}});
+  page.setDefaultTimeout(5500);
+  const errors=[],assets=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',r=>assets.push(new URL(r.url()).pathname));
+  const unavailable=route=>route.fulfill({status:503,json:{error:'仓库暂时不可用'}});
+  const stateRoute='**/api/state*';
+  await page.route(stateRoute,unavailable,{times:1});
+  await page.goto(server.url+'/#token='+server.token);
+  await page.locator('#retry-launch').waitFor();
+  assert.match(await page.locator('#app').innerText(),/仓库暂时不可用/);
+  assert.equal(new URL(page.url()).hash,'');
+  await page.locator('#retry-launch').click();
+  await page.locator('.skill-row').waitFor();
+  const deferred=/^\/(review|workflows?|history|health-check|editor|detach|skill-index)[.-]/;
+  assert.deepEqual(assets.filter(name=>deferred.test(name)),[]);
+
+  await page.locator('#search').fill('查找');
+  await page.route(stateRoute,unavailable);
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await page.locator('#retry-connection').waitFor();
+  await page.unroute(stateRoute,unavailable);
+  m.updatePersonal(m.state.skills[0].id,{displayName:'查找材料'});
+  await page.locator('#retry-connection').click();
+  await page.locator('#connection-status').waitFor({state:'hidden'});
+  assert.equal(await page.locator('#search').inputValue(),'查找');
+  assert.equal(await page.locator('.skill-title strong').innerText(),'查找材料');
+
+  const release=Promise.withResolvers();
+  await page.route('**/review.js',async route=>{await release.promise;await route.continue()});
+  const started=page.waitForRequest('**/review.js');
+  await page.locator('.view-tabs [data-do=review]').click();
+  await started;
+  await page.locator('.view-tabs [data-do=library]').click();
+  const loaded=page.waitForResponse('**/review.js');
+  release.resolve();
+  await loaded;
+  await page.locator('.skill-row').waitFor();
+  assert.equal(await page.locator('.review-page').count(),0);
+  await page.locator('.view-tabs [data-do=review]').click();
+  await page.locator('.review-modes').waitFor();
+  assert.equal(assets.filter(name=>name==='/review.css').length,1);
+  await page.keyboard.press('Escape');
+  await page.locator('#search').waitFor();
+  assets.length=0;
+  await page.goto(server.url+'/?mode=quick#token='+server.token);
+  await page.locator('#search').fill('查找');
+  await page.locator('.skill-row').waitFor();
+  assert.deepEqual(assets.filter(name=>deferred.test(name)),[]);
+  assert.deepEqual(errors,[]);
+  console.log(engine,'启动重试、断线恢复、按需加载和切页通过');
+}finally{
+  await browser?.close();
+  await server?.close();
+  fs.rmSync(home,{recursive:true,force:true});
+}

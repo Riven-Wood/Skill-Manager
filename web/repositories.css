@@ -1,0 +1,121 @@
+.repository-context { position:relative; flex:none; margin:0 0 10px; z-index:12 }
+.repo-switch.subtle { display:flex; align-items:center; text-align:left; width:100%; gap:10px; padding:8px 12px 8px 10px; border:1px solid var(--edge); border-radius:10px; background:var(--bg); box-shadow:var(--shadow) }
+.repo-switch .icon { width:19px; height:19px; color:var(--accent) }
+.repo-switch span { flex:1 }
+.sidebar .repo-switch:hover { border-color:var(--accent); background:var(--bg) }
+.repo-switch span, .repo-choices span, #repo-list button span:first-of-type { display:grid; min-width:0; gap:1px }
+.repo-switch strong,.repo-choices strong,#repo-list strong { font-weight:600; color:var(--text); overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.repo-switch small, .repo-choices small, #repo-list small,.repo-actions small { color:var(--muted); font-size:var(--small); font-weight:400 }
+.repo-switch i { width:7px; height:7px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg); flex:none; color:var(--muted) }
+.repo-switch[aria-expanded=true] { background:var(--soft) }
+.repo-switch[aria-expanded=true] i { transform:translateY(2px) rotate(225deg) }
+#repo-list { position:absolute; top:calc(100% + 5px); left:0; border:1px solid var(--edge); width:min(324px,65vw); padding:7px; border-radius:15px; background:var(--bg); box-shadow:0 12px 36px #15163024,0 2px 5px #1515300c; text-align:left; max-height:calc(100vh - 160px); display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain }
+#repo-list p { margin:5px 10px; color:var(--muted); font-size:var(--small) }
+#repo-list[hidden] { display:none }
+.repo-scroll { min-height:48px; overflow:auto; max-height:38vh }
+#repo-list button, .repo-actions button { justify-content:flex-start; width:100%; padding:9px 10px; border:0; box-shadow:none; gap:10px; text-align:left; background:transparent; color:var(--text); font-size:var(--label) }
+#repo-list button span:first-of-type { flex:1 }
+#repo-list button:hover,.repo-actions button:hover { background:var(--hover) }
+#repo-list button[aria-current=true] { background:var(--soft); color:var(--accent) }
+.repo-tick { flex:none; font-size:15px; color:var(--accent) }
+.repo-actions { border-top:1px solid var(--line); margin-top:7px; padding-top:6px }
+.repo-actions small { margin-left:auto }
+.repo-settings .sharing-mode { background:var(--side); border-radius:12px 12px 0 0 }
+.repo-settings button { flex:none }
+.repo-settings h3,.repo-choices span { overflow-wrap:anywhere }
+.repo-tag { font-size:var(--small); color:var(--accent); background:var(--soft); border-radius:5px; font-weight:500; margin-left:5px; padding:2px 5px }
+.repo-choices { max-height:34vh; overflow:auto; border:1px solid var(--edge); border-radius:11px }
+.repo-choices label { display:flex; align-items:center; padding:11px 13px; gap:12px; margin:0; cursor:pointer }
+.repo-choices label+label { border-top:1px solid var(--line) }
+.repo-choices input { flex:none }
+.repo-choices label:hover { background:var(--hover) }
+.repo-choices label:has(:checked) { background:var(--soft) }
+.repo-choices label:has(:disabled) { cursor:default }
+.repo-choices span { flex:1 }
+#connect-group .repo-choices { max-height:20vh }
+#group-impact,#connection-impact,#binding-impact { color:var(--muted); line-height:1.65; overflow-wrap:anywhere }
+#dialog:has(#repo-mode) textarea { min-height:4.5em; height:5em }
+.unified-scope { display:flex; align-items:center; gap:12px; justify-content:space-between; margin:0 0 10px; padding:6px 8px 6px 13px; color:var(--accent); background:var(--soft); border-radius:9px; font-size:var(--label) }
+.unified-scope span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.unified-scope .icon { margin-right:7px; vertical-align:middle }
+.unified-scope button { color:inherit; flex:none }
+.repo-switch small, #repo-list small { margin:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+
+.source-dirs summary { font-size:var(--label); color:var(--accent); margin-top:14px }
+#dialog:has(#repo-mode) :is(p,label:not(.repo-choices label)) { margin-top:10px; margin-bottom:4px }
+.admin-selector { display:flex; align-items:center; gap:10px; min-width:0; white-space:nowrap; color:var(--muted); font-size:var(--label) }
+.admin-selector select { max-width:260px; color:var(--text); text-overflow:ellipsis }
+.share-hint { border-radius:9px; padding:9px 12px; line-height:1.65; background:var(--soft); color:var(--accent); font-size:var(--label) }
+
+.repo-list-item, .repo-tools { display:flex; gap:3px; align-items:center }
+.repo-tools { flex:none }
+#repo-list .repo-list-item [data-browse] { min-width:0; flex:1 }
+#repo-list .repo-list-item .repo-rename { width:32px; padding:7px; color:var(--muted); flex:none }
+#repo-list .repo-list-item .repo-rename:hover,.repo-rename:hover { color:var(--accent); background:var(--soft) }
+.repo-rename .icon { width:15px; height:15px }
+.repo-rename { color:var(--accent); padding-inline:8px }
+#dialog:has(.mode-options) { width:min(644px,94vw); padding:23px 25px; max-height:94vh }
+#dialog:has(#repo-mode) { width:min(714px,94vw) }
+#dialog:has(.mode-options) h2 { margin-bottom:17px }
+#dialog:has(.mode-options) form { display:flex; flex-direction:column; max-height:calc(94vh - 48px) }
+#dialog:has(.mode-options) footer { align-items:center; margin-top:20px }
+#dialog:has(#group-mode) footer:has([data-do=add-agent]) [data-do=cancel-modal] { margin-right:auto }
+#dialog:has(#group-mode) footer [hidden],#dialog .scope-row [hidden] { display:none }
+#dialog .mode-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+#dialog #repo-mode { grid-template-columns:repeat(3,minmax(0,1fr)) }
+#dialog .mode-options .mode-option {
+  display:flex; flex-direction:column; position:relative; cursor:pointer;
+  margin:0; padding:15px 16px 14px; border:1px solid var(--edge); border-radius:13px;
+  color:var(--text); background:var(--bg); transition:background-color .14s,border-color .14s;
+}
+#dialog .mode-option:hover { background:var(--hover); border-color:var(--accent) }
+#dialog .mode-option:has(:checked) { background:color-mix(in srgb,var(--soft) 64%,var(--bg)); border-color:var(--accent); box-shadow:inset 0 0 0 .5px var(--accent) }
+#dialog .mode-option:has(input:focus-visible) { box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent) }
+#dialog .mode-option input { position:absolute; right:14px; top:14px; width:16px; height:16px; padding:0; margin:0; cursor:pointer; accent-color:var(--accent); outline:none }
+.mode-diagram { height:46px; width:96px; margin:0 0 10px -7px; color:var(--muted) }
+.mode-title { display:flex; align-items:center; gap:9px; font-size:1.13em; font-weight:640 }
+.mode-option:has(:checked) :is(.mode-diagram,.mode-title) { color:var(--accent) }
+.mode-badge { color:var(--muted); font-size:var(--small); font-weight:500; border:1px solid var(--edge); background:var(--bg); padding:0 5px; border-radius:5px }
+.mode-help { line-height:1.58; margin-top:5px; color:var(--muted) }
+.scope-heading { display:flex; justify-content:space-between; align-items:center; margin:22px 0 9px; font-size:var(--label) }
+#scope-count { color:var(--muted) }
+.scope-rows { min-height:64px; max-height:32vh; overflow:auto; border-radius:11px; border:1px solid var(--line); overscroll-behavior:contain }
+#dialog .scope-row { display:flex; align-items:center; margin:0; padding:10px 14px; gap:12px; color:var(--text) }
+.scope-row+.scope-row { border-top:1px solid var(--line) }
+.scope-row:has(input:enabled) { cursor:pointer }
+.scope-row:has(input:disabled) { cursor:default }
+.scope-row:has(input:enabled):hover { background:var(--hover) }
+.scope-row:has(input:enabled:checked) { background:var(--soft) }
+.scope-identity { flex:1; min-width:0; overflow-wrap:anywhere }
+.scope-row small { margin-top:1px; color:var(--muted) }
+.scope-row>small { flex:none }
+.scope-folder { flex:none; display:grid; place-items:center; width:34px; height:34px; color:var(--accent); background:var(--soft); border-radius:9px }
+.scope-folder .icon { width:20px; height:20px }
+#dialog #group-impact { margin:12px 0 0; max-height:15vh; overflow:auto; line-height:1.6 }
+#dialog .repo-actions [data-connect] { display:flex; align-items:center }
+#dialog .repo-actions [data-connect] small { margin-top:0 }
+@media(max-height:710px){
+  #dialog:has(.mode-options) { padding:16px 20px }
+  #dialog:has(.mode-options) form { max-height:calc(94vh - 34px) }
+  #dialog:has(.mode-options) h2 { margin-bottom:10px }
+  #dialog .mode-options .mode-option { padding:10px 13px }
+  .mode-diagram { height:34px; width:71px; margin:0 0 5px -5px }
+  .scope-heading { margin-top:14px }
+  #dialog:has(.mode-options) footer { margin-top:12px }
+  #connect-group .repo-choices { max-height:15vh }
+}
+
+.connection-body { overflow:auto; min-height:0; padding:4px; margin:-4px; overscroll-behavior:contain }
+.connection-body > input + #repo-mode { margin-top:14px }
+#dialog .connection-body .repo-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; border:0; border-radius:0; padding:2px }
+#dialog .connection-body .repo-choices label { padding:7px 10px; gap:9px; border-radius:9px; border:1px solid var(--edge); min-width:0 }
+#dialog .connection-body .repo-choices label:only-child { grid-column:1/-1 }
+#dialog .connection-body .repo-choices label:has(:checked) { border-color:var(--accent) }
+.connection-body .repo-choices small { margin:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#dialog:has(.mode-options) #form-error { overflow:auto; max-height:10vh; flex:none; margin:8px 0 0 }
+@media(max-height:710px){
+ #dialog:has(#repo-mode) { padding:15px 20px }
+ #dialog:has(#repo-mode) :is(p,label:not(.repo-choices label,.mode-option)) { margin-block:7px 3px }
+ #dialog #repo-mode .mode-help { font-size:var(--small); line-height:1.4 }
+ .connection-body .source-dirs summary { margin-top:8px }
+}

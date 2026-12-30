@@ -1,0 +1,229 @@
+#skillIndexDialog {
+  width: min(1110px, 96vw);
+  max-width: 98vw;
+  height: min(820px, 94vh);
+  max-height: 98vh;
+  padding: 0;
+  --si-pad: clamp(12px, 1.8vw, 22px);
+}
+#skillIndexDialog[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(155px, 1fr) auto;
+}
+#skillIndexDialog :is(h2, h4, p, label, footer) { margin: 0 }
+#skillIndexDialog :is(section, div, header, footer, h3, label, span, nav) { min-width: 0 }
+#skillIndexDialog :is(h2, h3, h4) { color: var(--text) }
+#skillIndexDialog h3 { font-size: 1.11em }
+#skillIndexDialog p { color: var(--muted) }
+#skillIndexDialog .notice { color: var(--orange) }
+#skillIndexDialog .error { color: var(--error) }
+#skillIndexDialog button { flex: none }
+#skillIndexDialog button:focus-visible { z-index: 1 }
+#skillIndexDialog textarea { min-height: 4.25em; line-height: 1.55; display: block; margin-top: 6px }
+#skillIndexDialog :is(textarea, pre, .si-pane, #si-status) { -webkit-user-select: text; user-select: text }
+#skillIndexDialog :is(.si-header, .si-bar, footer, .si-row, h2) { display: flex; align-items: center; gap: 10px }
+#skillIndexDialog :is(.si-header, .si-bar, footer) { padding: 12px var(--si-pad) }
+#skillIndexDialog :is(.si-header, .si-bar) { border-bottom: 1px solid var(--line) }
+#skillIndexDialog h2 { font-size: 1.28em; flex: none; margin-right: 10px }
+#si-title .icon { width: 1.25em; height: 1.25em; color: var(--accent) }
+.si-scope {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 15em) auto minmax(0, 11em) auto;
+  align-items: center;
+  justify-content: start;
+  gap: 8px;
+}
+#skillIndexDialog .si-scope label { white-space: nowrap }
+#skillIndexDialog :is(#si-close, #si-reload) { width: 32px; height: 32px; padding: 0; color: var(--muted) }
+#skillIndexDialog .si-bar { padding-block: 0; gap: 1.55em; flex-wrap: wrap; row-gap: 0 }
+.si-bar button {
+  background: transparent;
+  color: var(--muted);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 10px 0 9px;
+  font-weight: 550;
+}
+#skillIndexDialog .si-bar button:is([aria-pressed=true], :hover:not(:disabled)) { color: var(--accent); border-color: currentColor }
+#si-summary { margin-left: auto; color: var(--muted); font-size: var(--small); font-variant-numeric: tabular-nums }
+#si-body { display: flex; min-height: 0 }
+#si-body .si-empty { margin: auto; padding: var(--si-pad); color: var(--muted) }
+.si-rail {
+  flex: none;
+  width: clamp(190px, 28%, 295px);
+  background: var(--side);
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 11px;
+}
+#si-list, .si-pane, #si-status, .si-extras { overflow: auto; overscroll-behavior: contain }
+#si-list { flex: 1; padding: 3px; margin: -3px }
+#si-list button {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  padding: 9px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#si-list button:hover { background: var(--bg) }
+#si-list button[aria-pressed=true] { background: var(--soft); color: var(--accent); font-weight: 600 }
+#si-list [data-si-domain=""] { justify-content: flex-start; font-weight: 600 }
+.si-branch { position: relative; padding-left: 20px }
+.si-branch::before { content:""; position: absolute; left: 17px; top: 0; bottom: 18px; border-left: 1px solid var(--edge) }
+#si-list .si-branch button { position: relative; margin: 2px 0 0 9px; width: calc(100% - 9px) }
+.si-branch button::before { content:""; position: absolute; width: 11px; left: -11px; top: 50%; border-top: 1px solid var(--edge) }
+#si-list small { margin-top: 2px; font-weight: 400 }
+.si-marks, .si-count { flex: none; color: var(--muted); font-size: var(--small); font-weight: 450; font-variant-numeric: tabular-nums }
+.si-marks { display: flex; flex-direction: column; align-items: end; gap: 4px; color: var(--accent) }
+.si-marks .si-reason { color: var(--orange) }
+.si-stale :is(.si-current, .si-reason, .si-count), #si-body:not(.si-stale) .si-update { display: none }
+.si-pane { flex: 1; padding: var(--si-pad); line-height: 1.55 }
+#skillIndexDialog .si-pane p { margin-block: 6px }
+#skillIndexDialog .si-row { flex-wrap: wrap; gap: 6px; margin: 14px 0 8px }
+#skillIndexDialog .si-row:first-child { margin-top: 0 }
+.si-row :is(h3,h4) { flex: 1 }
+#si-name { flex: 1 }
+.si-path { font-size: var(--small); word-break: break-all }
+#skillIndexDialog .si-pane .si-description { white-space: pre-wrap; margin: 10px 0; color: var(--text) }
+.si-domain { padding-bottom: 6px; border-bottom: 1px solid var(--line) }
+.si-domain .si-row { padding-bottom: 4px }
+#si-text > p { max-width: 44em; line-height: 1.75 }
+.si-directory { margin-top: 20px }
+.si-directory [data-si-open] {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr) auto auto;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 16px 8px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  font-size: inherit;
+  background: transparent;
+}
+.si-directory [data-si-open]:hover { background: var(--hover) }
+.si-directory .icon:first-child { width: 20px; height: 20px; color: var(--accent) }
+.si-directory .icon:last-child { transform: rotate(180deg); color: var(--muted) }
+.si-directory small { line-height: 1.55 }
+.si-entry { border-top: 1px solid var(--line); padding: 12px 0 16px }
+#skillIndexDialog .si-entry .si-row { margin: 0 }
+.si-entry .si-row button { color: var(--accent); padding: 4px 6px }
+.si-entry .si-row h4 { font-size: 1.04em }
+.si-entry dl {
+  display: grid; grid-template-columns: auto minmax(0,1fr);
+  gap: 6px 14px; padding: 11px 14px; margin: 12px 0;
+  border-left: 3px solid var(--accent); background: var(--side);
+  font-size: var(--label);
+}
+.si-entry dt { font-weight: 550; color: var(--accent) }
+.si-entry dd { margin: 0; white-space: pre-wrap }
+.si-entry details, .si-location { font-size: var(--small); color: var(--muted) }
+.si-location { margin-top: 14px }
+.si-entry summary, .si-location summary { cursor: pointer }
+.si-pane pre {
+  margin: 12px 0 0;
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--label)/1.8 var(--code);
+}
+.si-fields, .si-extras, .si-link { display: grid; gap: 10px }
+.si-fields { margin-top: 14px; grid-template-columns: repeat(2,minmax(0,1fr)) }
+.si-extras { grid-template-columns: repeat(auto-fill,minmax(min(11.5em,100%),1fr)); max-height: 10em; padding: 4px }
+#skillIndexDialog .si-check { display: flex; align-items: center; gap: 8px; color: var(--text); cursor: pointer }
+#skillIndexDialog .si-pane > .si-check { margin: 14px 0 }
+.si-link {
+  background: var(--side);
+  border-radius: 9px;
+  grid-template-columns: 7.8em minmax(8em,1fr) minmax(0,1.7fr) auto;
+  padding: 10px;
+  gap: 7px;
+  margin-top: 9px;
+}
+#skillIndexDialog .si-link textarea { margin-top: 0; grid-column: 1 / -1 }
+#skillIndexDialog .si-link [data-si-remove] { padding: 0 5px; color: var(--muted) }
+#skillIndexDialog .si-pane .si-note { font-size: var(--small); margin-top: 14px }
+.si-note .icon { width: 1.15em; color: var(--accent) }
+#skillIndexDialog .si-issue { display: flex; gap: 12px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 10px 0 }
+.si-issue + h3 { margin-top: 20px }
+#skillIndexDialog > footer { border-top: 1px solid var(--line) }
+#si-status { flex: 1; line-height: 1.6; color: var(--muted); max-height: 16vh; font-size: var(--label) }
+#si-confirm { width: min(410px,90vw); padding: 22px }
+#skillIndexDialog #si-confirm footer { padding: 20px 0 0 }
+#si-discard:not(.primary) { color: var(--error) }
+#si-entry-plan:empty { display: none }
+#si-confirm:has(#si-entry-plan:not(:empty))[open] {
+  width: min(600px,92vw);
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr) auto;
+}
+#si-entry-plan {
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-user-select: text;
+  user-select: text;
+  line-height: 1.6;
+}
+#si-entry-plan ul { padding-left: 1.4em; margin: 0; font-size: var(--label) }
+#si-entry-plan li + li { margin-top: 5px }
+.si-entry-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0,1fr);
+  gap: 12px 16px;
+  padding: 16px 0;
+  margin: 14px 0;
+  border-block: 1px solid var(--line);
+  font-size: var(--label);
+}
+.si-entry-fields dt { color: var(--muted) }
+.si-entry-fields dd { margin: 0; white-space: pre-wrap }
+#si-list [data-si-entry-domain] .si-marks { max-width: 50%; color: var(--muted); text-align: right }
+#si-list [data-si-entry-domain] .notice { color: var(--orange) }
+@media (max-width: 840px) {
+  .si-link { grid-template-columns: 7.8em minmax(0,1fr) auto }
+  .si-link [data-si-target] { grid-row: 2; grid-column: 1 / -1 }
+  #skillIndexDialog .si-scope { gap: 5px }
+  #skillIndexDialog h2 { margin-right: 0 }
+}
+@media (max-width: 750px) {
+  #skillIndexDialog .si-header { flex-wrap: wrap; gap: 6px }
+  #si-copy { margin-left: auto }
+  .si-scope { flex: 1 0 100%; order: 1; grid-template-columns: auto minmax(0,1fr) auto minmax(0,1fr) auto }
+  #skillIndexDialog .si-bar { gap: .9em; row-gap: 0 }
+  #skillIndexDialog > footer { gap: 6px }
+  .si-fields { grid-template-columns: minmax(0,1fr) }
+  #skillIndexDialog .si-row :is(h3,h4) { min-width: 6em }
+}
+@media (max-width: 620px) {
+  #skillIndexDialog { height: 98vh; width: 98vw }
+  #skillIndexDialog[open] { grid-template-rows: auto auto minmax(210px, 1fr) auto }
+  #skillIndexDialog :is(.si-header, footer) { padding-block: 8px }
+  #si-body { flex-direction: column }
+  .si-rail { width: 100%; display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-rows: auto minmax(0,1fr); gap: 6px; padding: 8px 12px; max-height: 26vh }
+  #si-search { grid-column: 1 / -1 }
+  #si-list { grid-row: 2; grid-column: 1 / -1; max-height: 12vh }
+  #si-summary { flex-basis: 100%; padding-bottom: 4px }
+  #skillIndexDialog > footer { flex-wrap: wrap }
+  #si-status { flex-basis: 100% }
+  #skillIndexDialog .si-bar button { padding-block: 6px }
+}
+#si-status:focus { outline: none }
+#skillIndexDialog #si-list p { padding: 10px }
+@media (prefers-reduced-motion: reduce) {
+  #skillIndexDialog :is(button, input), #skillIndexDialog input::before { transition: none }
+}

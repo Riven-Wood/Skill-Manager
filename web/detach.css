@@ -1,0 +1,20 @@
+#detach-dialog { width:min(730px,94vw); max-height:92vh; padding:20px 22px }
+#detach-dialog[open] { display:flex; flex-direction:column }
+#detach-dialog h2 { flex:none; margin:0 0 14px; max-height:12vh; overflow:auto }
+#detach-dialog main { min-height:56px; overflow:auto; overscroll-behavior:contain; padding-right:5px }
+#detach-dialog p { margin:6px 0 }
+#detach-dialog h3 { margin:13px 0 6px }
+#detach-dialog main section { border-top:1px solid var(--line); padding:10px 0; font-size:var(--label) }
+#detach-dialog main label { display:flex; align-items:center; margin:0; gap:8px }
+#detach-dialog main strong { color:var(--text) }
+#detach-dialog main b { margin-left:auto; flex:none; color:var(--accent); font-weight:550 }
+#detach-dialog input { width:16px; height:16px; margin:0; flex:none; accent-color:var(--accent) }
+#detach-dialog label:has(input:enabled) { cursor:pointer }
+#detach-dialog .detach-modes { display:flex; gap:8px; margin-bottom:8px }
+#detach-dialog .detach-modes label { display:flex; align-items:center; justify-content:center; gap:7px; margin:0; padding:10px 6px; flex:1; border:1px solid var(--edge); border-radius:9px }
+#detach-dialog .detach-modes label:has(:checked) { border-color:var(--accent); background:var(--soft); color:var(--accent); font-weight:600 }
+#detach-dialog summary { cursor:pointer; color:var(--accent); font-size:var(--label); margin:7px 0 }
+#detach-dialog [role=alert] { flex:none; overflow:auto; max-height:14vh }
+#detach-dialog [role=alert]:empty { display:none }
+#detach-dialog footer { align-items:center; border-top:1px solid var(--line); padding-top:12px; margin-top:8px }
+#detach-dialog [role=status] { margin-right:auto; color:var(--muted); font-size:var(--label) }

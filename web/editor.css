@@ -1,0 +1,27 @@
+#editor {
+  width: min(1000px,96vw);
+  max-height: 96vh;
+  padding: 18px 22px;
+}
+#editor[open] { display: flex; flex-direction: column; gap: min(10px,1vh) }
+#editor header { display: flex; align-items: baseline; gap: 14px }
+#editor header span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted) }
+#editor h2 { margin: 0; flex-shrink: 0 }
+#editor .code { min-height: min(115px,16vh); flex: 1 1 50vh; resize: none; white-space: pre-wrap }
+#editor [role=status] { flex-shrink: 0; font-size: var(--label); max-height: 12vh; overflow: auto }
+#editor [role=status]:not(.error), #editor #compare span { color: var(--muted) }
+#editor footer { margin-top: 0; flex-wrap: wrap }
+#editor [data-edit=copy] { margin-right: auto }
+#editor dialog { width: min(620px,90vw) }
+#editor [hidden] { display: none }
+#editor #compare { font-size: var(--label) }
+#editor #compare strong { color: var(--orange) }
+#editor .versions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin: 6px 0 }
+#editor .versions pre {
+  margin: 4px 0; position: relative; height: 18vh; overflow: auto;
+  background: var(--side); border: 1px solid var(--line); padding: 6px;
+  font: var(--small)/1.45 var(--code); white-space: pre-wrap; user-select: text;
+}
+#editor mark { color: var(--text); background: var(--soft); text-decoration: underline var(--accent) }
+#editor .share-hint { margin: 0 }
+#editor .edit-correction { padding:9px 12px; color:var(--accent); background:var(--soft); border-radius:8px; font-size:var(--label); overflow:auto; max-height:15vh }

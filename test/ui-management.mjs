@@ -1,0 +1,256 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const engine=process.argv[2];
+const playwright=createRequire(import.meta.url)('playwright');
+const project=new URL(process.argv.includes('--bundle')?'../../Skill Manager.app/Contents/Resources/app/':'../',import.meta.url);
+const {startServer}=await import(new URL('src/server.mjs',project));
+const {openReviews}=await import(new URL('src/review.mjs',project));
+const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'sm-management-')));
+let server,browser,page;
+const errors=[];
+try {
+  server=await startServer({home,root:path.join(home,'db'),watch:false,dispatch:false});
+  const m=server.manager;
+  m.updatePreferences({autoClassify:false,autoDiscover:false,textSize:'large'});
+  const source=path.join(home,'source'),dir=path.join(source,'draft'),file=path.join(dir,'SKILL.md');
+  const body='---\nname: draft\ndescription: 文档编辑\n---\n初始文字 [资料](help.txt)';
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(file,body);
+  m.connectAgent('test',{sourceDirs:[source]});
+  const {id:skillId}=m.state.skills[0];
+  const review=openReviews(m,null).handle;
+  const {id}=review({op:'create',mode:'regular',skillIds:[skillId]});
+  review({op:'report',id,data:{summary:'审查正文的结果',findings:[{kind:'edit',skillId,
+    original:'初始文字',replacement:'审查版本',reason:'统一表述',issue:'名称不同'}]}});
+  review({op:'apply',id,selected:[review({op:'get',id}).findings[0].id]});
+  assert.match(fs.readFileSync(file,'utf8'),/审查版本/);
+  browser=await playwright[engine].launch();
+  page=await browser.newPage({viewport:{width:850,height:600},colorScheme:engine==='webkit'?'dark':'light'});
+  page.on('pageerror',error=>errors.push(error.message));
+  page.setDefaultTimeout(5500);
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw Error('禁止写入剪贴板')}}});
+  });
+  const select=s=>page.locator(s),click=s=>select(s).first().click();
+  async function fits(){
+    const overflow=await select('dialog[open]').evaluate(d=>{
+      const r=d.getBoundingClientRect();
+      return r.left<0||r.right>innerWidth||r.top<0||r.bottom>innerHeight||d.scrollWidth>d.clientWidth+1;
+    });
+    assert.equal(overflow,false);
+  }
+  await page.goto(server.url+'/#token='+server.token);
+  await click('[data-skill]');
+  await click('[data-do=history]');
+  await select('[data-history=review]:visible').waitFor();
+  await fits();
+  await click('[data-history=review]');
+  await select('.review-page').getByText('审查正文的结果',{exact:true}).waitFor();
+  await click('[data-review=close]');
+  await click('[data-do=history]');
+  await select('#skill-history [data-version]').last().click();
+  await select('[data-history=restore]:enabled').waitFor();
+  assert.match(await select('.history-scope').innerText(),/test/);
+  fs.writeFileSync(file,body.replace('初始文字','新改动'));
+  await click('[data-history=restore]');
+  await select('#skill-history [role=status] button').click();
+  assert.match(fs.readFileSync(file,'utf8'),/新改动/);
+  await click('[data-history=restore]:enabled');
+  await select('#skill-history').waitFor({state:'detached'});
+  assert.equal(fs.readFileSync(file,'utf8'),body);
+
+  fs.unlinkSync(dir);
+  await click('.library-check');
+  await click('.check-tabs [data-kind=entry]');
+  await select('[data-repair]').waitFor();
+  assert.equal(await select('#check-title').innerText(),'技能库体检');
+  assert.equal(await select('.health-check [data-mode],.health-check input[type=checkbox]').count(),0);
+  assert.match(await select('.check-list').innerText(),/共享入口异常/);
+  await fits();
+  await click('[data-repair]');
+  await select('.repair-list').waitFor();
+  await click('#submit');
+  await select('.health-check[open]').waitFor();
+  assert.ok(fs.lstatSync(dir).isSymbolicLink());
+  await click('.check-list [data-issue]');
+  await select('.check-tabs [data-kind=entry]').waitFor({state:'detached'});
+  await click('.check-tabs [data-kind=missing]');
+  await click('.check-list article details summary');
+  await select('.check-reference').first().waitFor();
+  assert.match(await select('.check-list').innerText(),/help.txt/);
+  fs.writeFileSync(path.join(dir,'help.txt'),'参考资料');
+  await click('[data-issue]');
+  await select('.check-list .healthy').waitFor();
+  await click('[data-health=close]');
+  await click('[data-do=scan]');
+  await select('[data-do=scan]:enabled').first().waitFor();
+  await click('[data-check]');
+  await click('.library-check');
+  await click('[data-health=items]');
+  assert.equal(await select('.health-check select').inputValue(),'selected');
+  assert.equal(await select('.check-item').count(),1);
+  assert.equal(await select('.health-check input,.health-check [data-mode]').count(),0);
+  await click('[data-health=close]');
+  await click('.view-tabs [data-do=review]');
+  for(const mode of ['deep','regular','integrate','merge','suite','split']){
+    await click('.review-page [data-review='+mode+']');
+    await select('.review-page [data-review='+mode+'][aria-pressed=true]').waitFor();
+  }
+  await click('[data-review=close]');
+  assert.equal(m.db.prepare('SELECT COUNT(*) n FROM reviews').get().n,1);
+  for(const name of ['first','second','third']){
+    fs.mkdirSync(path.join(source,name));
+    fs.writeFileSync(path.join(source,name,'SKILL.md'),body.replace('draft',name));
+  }
+  m.scan();
+  await click('[data-page=settings]');
+  await click('[data-detach=test]');
+  await select('#detach-apply:enabled').waitFor();
+  assert.equal(await select('#detach-dialog main section').count(),4);
+  assert.ok(await select('#detach-title').evaluate(el=>el.clientHeight>=el.scrollHeight-1),
+    '多项退出预览应完整显示当前 Agent 的标题');
+  await fits();
+  for(const mode of ['unlink','restore','keep']){
+    await click('[name=detach-mode][value='+mode+']');
+    await select('#detach-apply:enabled').waitFor();
+    assert.ok(fs.lstatSync(dir).isSymbolicLink());
+  }
+  await click('#detach-apply');
+  await select('#detach-dialog [data-dir]').waitFor();
+  await click('#detach-close');
+  await select('[data-detach=test]').waitFor({state:'detached'});
+  assert.ok(fs.lstatSync(dir).isDirectory());
+  assert.equal(fs.readFileSync(file,'utf8'),body);
+  assert.equal(fs.readFileSync(path.join(dir,'help.txt'),'utf8'),'参考资料');
+  for(const folder of ['资料','归档']){
+    const temp=path.join(m.repo('default').path,folder,'整理文书');
+    fs.mkdirSync(temp,{recursive:true});
+    fs.writeFileSync(path.join(temp,'SKILL.md'),body.replace('draft','整理文书')+'\n[模板](../模板.md)\n[附录](appendix.txt)');
+  }
+  m.scan();
+  await page.reload();
+  await click('.library-check');
+  await select('.check-tabs [data-kind=uncertain]').waitFor();
+  await fits();
+  const headings=await select('.check-tabs h3').allInnerTexts();
+  assert.match(headings.join(' '),/影响使用.*建议整理.*仅供提示/s);
+  const types=[['duplicate','完全重复'],['uncertain','路径待核对'],['missing','缺少引用文件']];
+  for(const [kind,problem] of types){
+    await click('.check-tabs [data-kind='+kind+']');
+    const text=await select('.check-list').innerText();
+    assert.deepEqual(types.map(([,name])=>name).filter(name=>text.includes(name)),[problem]);
+    const rows=select('.check-list article').filter({hasText:'整理文书'});
+    assert.equal(await rows.count(),kind==='duplicate'?1:2);
+  }
+  const merged=select('.check-list article').filter({hasText:'整理文书'}).first();
+  assert.equal(await merged.locator('details[open]').count(),0);
+  await merged.locator('details summary').first().click();
+  await merged.locator('.check-reference').first().waitFor();
+  assert.match(await merged.innerText(),/help\.txt/);
+  assert.match(await merged.innerText(),/appendix\.txt/);
+  await click('[data-health=close]');
+  const moved=path.join(m.repo('default').path,'校对');
+  fs.mkdirSync(path.join(moved,'docs'),{recursive:true});
+  const documentPath=path.join(moved,'SKILL.md'),guide=path.join(moved,'docs','help.txt');
+  const original='---\r\nname: 校对\r\ndescription: 用途: 核对\r\n---\r\n使用 [指南](old/help.txt#work)\r\n';
+  fs.writeFileSync(documentPath,original);
+  fs.writeFileSync(guide,'指南内容');
+  fs.mkdirSync(path.join(moved,'other'));
+  fs.writeFileSync(path.join(moved,'other','help.txt'),'其他资料');
+  m.scan();
+  await page.reload();
+  await click('.library-check');
+  await click('[data-kind=missing]');
+  const repairRow=select('.check-item').filter({hasText:'校对'}).first();
+  await repairRow.locator('[data-solve]').click();
+  const options=repairRow.locator('.check-ref select');
+  await options.waitFor();
+  assert.ok(await repairRow.locator('[data-option]').isDisabled());
+  await options.selectOption({label:'docs/help.txt#work'});
+  fs.renameSync(guide,guide+'.bak');
+  await repairRow.locator('[data-option]').click();
+  await select('.check-status.error').waitFor();
+  assert.equal(await select('#editor').count(),0);
+  fs.renameSync(guide+'.bak',guide);
+  const input=select('#editor textarea');
+  await repairRow.locator('[data-option]').click();
+  await select('#editor textarea:not([readonly])').waitFor();
+  assert.match(await input.inputValue(),/docs\/help.txt#work/);
+  assert.equal(fs.readFileSync(documentPath,'utf8'),original);
+  await click('[data-edit=close]');
+  await click('[data-edit=discard]');
+  assert.equal(fs.readFileSync(documentPath,'utf8'),original);
+  await repairRow.locator('[data-change-ref]:not([data-option])').click();
+  await select('#editor textarea:not([readonly])').waitFor();
+  assert.equal(await input.evaluate(n=>n.value.slice(n.selectionStart,n.selectionEnd)),'old/help.txt#work');
+  await click('[data-edit=close]');
+  await repairRow.locator('[data-option]').click();
+  await select('#editor textarea:not([readonly])').waitFor();
+  await click('[data-edit=save]');
+  await repairRow.waitFor({state:'detached'});
+  const corrected=original.replace('old/help','docs/help');
+  assert.equal(fs.readFileSync(documentPath,'utf8'),corrected);
+  await click('[data-kind=legacy]');
+  await click('.check-item [data-solve]');
+  await click('[data-header]');
+  await select('#editor textarea:not([readonly])').waitFor();
+  assert.equal(fs.readFileSync(documentPath,'utf8'),corrected);
+  await click('[data-edit=save]');
+  await select('[data-kind=legacy]').waitFor({state:'detached'});
+  assert.equal(fs.readFileSync(documentPath,'utf8'),corrected.replace('用途: 核对','"用途: 核对"'));
+  await click('[data-health=close]');
+  const samples=['批量甲','批量乙'].map(name=>{
+    const base=path.join(m.repo('default').path,name);
+    const target=path.join(base,'SKILL.md');
+    fs.mkdirSync(path.join(base,'docs'),{recursive:true});
+    fs.writeFileSync(path.join(base,'docs','help.txt'),'帮助');
+    const text=original.replace('校对',name);
+    fs.writeFileSync(target,text);
+    return {target,text};
+  });
+  m.scan();
+  await page.reload();
+  await select('#search').fill('批量');
+  await click('#select-all');
+  await click('.library-check');
+  const batch='[data-health=batch]:enabled',apply='[data-batch=apply]:enabled';
+  await click(batch);
+  await select(apply).waitFor();
+  assert.match(await select('.batch-body').innerText(),/2 个技能，共 4 处/);
+  await click('.batch-body details:not(.batch-skipped) summary');
+  assert.match(await select('.batch-body').innerText(),/docs\/help.txt#work/);
+  await click('[data-batch=cancel]');
+  for(const {target,text} of samples)assert.equal(fs.readFileSync(target,'utf8'),text);
+  await click(batch);
+  await click(apply);
+  await select('[data-health=undo]:enabled').waitFor();
+  await select('.check-list .healthy').waitFor();
+  for(const {target,text} of samples)assert.equal(fs.readFileSync(target,'utf8'),
+    text.replace('old/help','docs/help').replace('用途: 核对','"用途: 核对"'));
+  await click(batch);
+  await select('.batch-body h3').waitFor();
+  assert.ok(await select('[data-batch=apply]').isDisabled());
+  await click('[data-batch=cancel]');
+  await click('[data-health=close]');
+  await page.reload();
+  await click('.library-check');
+  await click('[data-health=undo]:enabled');
+  await click('[data-batch=undo]');
+  await select('[data-health=undo]').waitFor({state:'detached'});
+  await select('[data-kind=legacy]').waitFor();
+  for(const {target,text} of samples)assert.equal(fs.readFileSync(target,'utf8'),text);
+  await click('[data-health=close]');
+  assert.deepEqual(errors,[]);
+  console.log(engine,'history conflict and retry, linked review, repair and partial checks, 3 review modes, detach passed');
+}catch(error){
+  console.error(errors,await page?.locator('body').innerText().catch(()=>null));
+  throw error;
+}finally{
+  await browser?.close();
+  await server?.close();
+  fs.rmSync(home,{recursive:true,force:true});
+}

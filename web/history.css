@@ -1,0 +1,24 @@
+#skill-history { width:min(1060px,96vw); max-height:95vh; padding:18px; }
+#skill-history[open] { display:flex; flex-direction:column; gap:14px; }
+#skill-history header { display:flex; align-items:baseline; gap:12px; }
+#skill-history header strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); }
+#skill-history h2 { flex:none; margin:0; }
+#skill-history .history-columns { display:grid; grid-template-columns:clamp(154px,22%,220px) minmax(0,1fr); min-height:0; height:min(68vh,680px); gap:16px; }
+#skill-history :is(.history-detail,.history-index) { overflow:auto; min-width:0; padding:2px; }
+#skill-history .history-index { padding-right:10px; border-right:1px solid var(--line); }
+#skill-history .history-index button { width:100%; text-align:left; margin-bottom:5px; white-space:normal; }
+#skill-history button[aria-pressed=true] { background:var(--soft); border-color:var(--accent); color:var(--accent); }
+#skill-history :is(.relation,.notice):empty { display:none; }
+#skill-history .history-tabs { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+#skill-history .history-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin:8px 0; font-size:var(--label); }
+#skill-history pre { background:var(--side); white-space:pre-wrap; overflow-wrap:anywhere; position:relative; font:var(--small)/1.6 var(--code); height:clamp(105px,28vh,360px); margin:5px 0; padding:8px; border-radius:6px; overflow:auto; }
+#skill-history mark { background:color-mix(in srgb,var(--accent) 20%,var(--bg)); color:var(--text); }
+#skill-history :is(details,ul) { font-size:var(--label); }
+#skill-history p { margin:6px 0; }
+#skill-history footer { margin-top:0; align-items:center; flex-wrap:wrap; }
+#skill-history footer [role=status] { flex:1; min-width:120px; max-height:15vh; overflow:auto; font-size:var(--label); }
+@media(max-width:680px) {
+  #skill-history .history-columns { display:flex; flex-direction:column; }
+  #skill-history .history-index { max-height:19vh; flex:none; border-right:0; }
+  #skill-history .history-pair { grid-template-columns:1fr; }
+}

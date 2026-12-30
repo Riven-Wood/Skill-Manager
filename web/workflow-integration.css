@@ -1,0 +1,36 @@
+.wf-match { display:flex; align-items:center; gap:8px }
+.wf-match b { flex:0 1 auto; min-width:0 }
+.wf-match .wf-skill-category { flex:none }
+.wf-editor .wf-results { max-height:clamp(166px,calc(100vh - 485px),450px) }
+.wf-editor .wf-order { max-height:clamp(250px,calc(100vh - 367px),560px) }
+@container (max-width:560px) { .wf-editor .wf-order { max-height:130px } }
+.wi-panel form { max-width: 920px }
+.wi-panel .flow-body { font-size:var(--label); user-select:text }
+.wi-panel p { margin:8px 0 }
+.wi-goal { white-space:pre-wrap; font-weight:560; max-height:16vh; overflow:auto }
+.wi-modes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; margin:16px 0 }
+.wi-modes label { display:flex; gap:9px; margin:0; padding:15px; border:1px solid var(--edge); border-radius:11px; cursor:pointer; line-height:1.6 }
+.wi-modes label:has(:checked) { background:var(--soft); border-color:var(--accent) }
+.wi-modes label:has(:disabled) { opacity:.6; cursor:default }
+.wi-modes strong { color:var(--text); font-size:1.06em }
+.wi-modes :checked + span strong { color:var(--accent) }
+.wi-modes label input[type=radio] { margin:4px 0 0; width:16px; height:16px; flex:none; accent-color:var(--accent) }
+.wi-modes small { margin:1px 0 7px }
+.wi-panel summary, .wi-extra summary { color:var(--accent); cursor:pointer; padding-block:7px }
+.wi-sources ol { margin:0; max-height:20vh; overflow:auto }
+.wi-result label { margin:0; display:flex; align-items:center; gap:12px }
+.wi-result [name=packageName] { flex:1; color:var(--text) }
+.wi-panel .wi-result p, .wi-panel li { white-space:pre-wrap }
+.wi-audit { margin-block:14px; border-radius:9px; padding:12px 15px; background:var(--side) }
+.wi-audit p { margin-bottom:0 }
+.wi-plan { padding:0; margin:12px 0; list-style:none }
+.wi-plan > li { padding:13px 0; border-block-start:1px solid var(--line); white-space:normal }
+.wi-plan small { white-space:pre-wrap; margin-block:5px }
+.wi-module pre { background:var(--side); padding:12px; border-radius:9px; margin:5px 0; user-select:text }
+.wi-extra { margin-top:20px; padding-top:10px; border-top:1px solid var(--line); font-size:var(--label) }
+.wi-extra h3 { margin-top:12px }
+@container (max-width:560px) {
+  .wi-modes { grid-template-columns:1fr }
+  .wi-modes label { padding:10px }
+  .wi-modes small { display:inline; margin-left:8px }
+}

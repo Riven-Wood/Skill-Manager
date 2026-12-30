@@ -1,0 +1,57 @@
+.wf-editor { container-type:inline-size; min-width:0; font-size:var(--label); overflow-wrap:anywhere }
+.wf-editor [hidden] { display:none!important }
+.wf-editor :is(button, input, textarea, select) { font:inherit }
+.wf-editor label { display:grid; gap:6px; margin:0; color:var(--muted) }
+.wf-editor :is(input,textarea) { color:var(--text); width:100%; min-height:0 }
+.wf-editor textarea { min-height:calc(2.9em + 16px) }
+.wf-meta { display:grid; gap:10px }
+.wf-meta label { grid-template-columns:3em minmax(0,1fr) }
+.wf-meta label { align-items:baseline }
+.wf-tools, .wf-actions { display:flex; align-items:center; gap:6px; flex-wrap:wrap }
+.wf-tools { margin:16px 0 9px }
+.wf-tools strong { margin-right:auto }
+.wf-count { padding-left:3px; font-size:var(--small); color:var(--muted); font-weight:400; font-variant-numeric:tabular-nums }
+.wf-tools .icon { width:15px; height:15px }
+.wf-add { color:var(--accent); background:var(--soft); border-color:transparent }
+.wf-add:hover:enabled { border-color:var(--accent) }
+.wf-panels { display:grid; grid-template-columns:minmax(0,35%) minmax(0,1fr); border:1px solid var(--edge); border-radius:10px; overflow:hidden }
+.wf-order, .wf-results, .wf-manual { overflow:auto; overscroll-behavior:contain }
+.wf-order { position:relative; max-height:clamp(300px,42vh,395px); padding:6px; background:var(--side); border-right:1px solid var(--line) }
+.wf-results { max-height:clamp(194px,29vh,275px); margin:4px -5px 0; padding:3px }
+.wf-order button, .wf-results button {
+  border:0; background:transparent; display:block; width:100%; padding:9px;
+  text-align:left; white-space:normal; overflow-wrap:anywhere; border-radius:6px
+}
+.wf-order button { display:grid; grid-template-columns:1.75em minmax(0,1fr); gap:7px; align-items:start }
+.wf-order button:hover { background:var(--bg) }
+.wf-results button:enabled:hover { background:var(--hover) }
+.wf-order button span {
+  border:1px solid var(--edge); background:var(--bg); border-radius:50%; text-align:center;
+  color:var(--muted); line-height:1.6em; font-size:var(--small); font-variant-numeric:tabular-nums
+}
+.wf-order button[aria-current=step] { background:var(--soft); color:var(--accent) }
+.wf-order button[aria-current=step] span { background:var(--accent); border-color:var(--accent); color:var(--on-accent) }
+.wf-panels b { font-weight:570 }
+.wf-order :is(b,small), .wf-results small { display:block; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.wf-panels small { margin-top:2px }
+.wf-detail { min-width:0; padding:14px 16px }
+.wf-detail label { margin-top:12px }
+.wf-detail strong { user-select:text }
+.wf-actions { margin-bottom:12px }
+.wf-detail .wf-actions select { width:auto; margin-right:auto; max-width:100% }
+.wf-actions button { background:transparent; border-color:transparent; padding:4px 6px; color:var(--accent) }
+.wf-actions button:hover { background:var(--hover) }
+.wf-actions .wf-remove, .wf-warning, .wf-error { color:var(--error) }
+.wf-actions .wf-return { margin-left:auto }
+.wf-empty { padding:16px 10px; color:var(--muted) }
+.wf-error { margin-top:10px; white-space:pre-wrap }
+.wf-manual { max-height:55vh; white-space:pre-wrap; padding:14px 16px; user-select:text; font:var(--label)/1.7 var(--code); background:var(--side); border-radius:9px; margin:0 }
+@container (max-width:560px) {
+  .wf-panels { grid-template-columns:minmax(0,1fr) }
+  .wf-order { max-height:130px; border-right:0; border-bottom:1px solid var(--line) }
+  .wf-order button { padding:6px 8px }
+  .wf-order button div { display:flex; align-items:baseline; gap:10px }
+  .wf-order button small { max-width:45%; flex-shrink:0; margin-left:auto }
+  .wf-empty { padding:6px }
+  .wf-detail { padding:12px }
+}
