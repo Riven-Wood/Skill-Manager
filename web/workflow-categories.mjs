@@ -53,6 +53,9 @@ export function createWorkflowCategories(skills){
       caption.textContent=node.path.length>2?node.path.slice(1).join(' / '):node.name;
       count.textContent=node.count;
       button.append(caption,count);
+      button.onfocus=()=>{
+        if(button.matches(':focus-visible'))button.scrollIntoView({block:'nearest',inline:'nearest'});
+      };
       button.onclick=()=>choose(node);
       return button;
     }

@@ -34,6 +34,7 @@ async function run(engine){
     const button=name=>editor.locator('[data-edit="'+name+'"]');
     const click=name=>button(name).click();
     const pressEsc=()=>page.keyboard.press('Escape');
+    const saveShortcut=()=>page.keyboard.press('Meta+s');
     const open=async()=>{
       await page.locator('[data-skill]').first().click();
       await page.locator('.detail [data-do=edit]').click();
@@ -63,6 +64,27 @@ async function run(engine){
     await page.locator('.detail').waitFor({state:'detached'});
     await open();
     await pressEsc();await closed();
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.do),'edit');
+    const closeFromNative=()=>page.evaluate(()=>window.requestEditorClose());
+    await page.evaluate(()=>{
+      window.parentCloseCount=0;
+      window.requestEditorClose=async()=>{window.parentCloseCount++;return false};
+    });
+    await open();
+    await field.fill(body('确认关闭前'));
+    const stay=closeFromNative();
+    await click('back');
+    assert.equal(await stay,false);
+    assert.equal(await page.evaluate(()=>window.parentCloseCount),0);
+    const stopAtParent=closeFromNative();
+    await click('discard');
+    assert.equal(await stopAtParent,false,'上一层仍有输入，不能直接关闭主窗口');
+    await closed();
+    assert.equal(await page.evaluate(()=>window.parentCloseCount),1);
+    await open();await pressEsc();await closed();
+    assert.equal(await page.evaluate(()=>window.parentCloseCount),1);
+    assert.equal(await closeFromNative(),false);
+    await page.evaluate(()=>{delete window.requestEditorClose});
     await open();
     await field.fill(body('临时输入'));
     await status('草稿已保存');
@@ -73,10 +95,12 @@ async function run(engine){
     await field.fill(body('临时本机修改'));
     await pressEsc();
     await button('keep').waitFor();
+    await saveShortcut();
+    assert.equal(await button('keep').isVisible(),true);
+    assert.equal(fs.readFileSync(file,'utf8'),body('初始正文'));
     await pressEsc();
     assert.equal(await field.inputValue(),body('临时本机修改'));
     assert.equal(await button('keep').isVisible(),false);
-    const closeFromNative=()=>page.evaluate(()=>window.requestEditorClose());
     const closeRequest=closeFromNative();
     await click('keep');
     assert.equal(await closeRequest,true);
@@ -106,8 +130,12 @@ async function run(engine){
     await page.waitForFunction(()=>document.querySelector('#editor textarea').value.endsWith('中断前已保存的修改'));
     assert.equal(await field.inputValue(),body('中断前已保存的修改'));
     fs.writeFileSync(file,body('外部修改'));
-    await click('save');
+    await saveShortcut();
     await editor.locator('#compare').waitFor();
+    await saveShortcut();
+    await page.waitForFunction(()=>!document.querySelector('#editor textarea')?.readOnly);
+    assert.equal(fs.readFileSync(file,'utf8'),body('外部修改'),'冲突出现后再次按 ⌘S 不应覆盖磁盘正文');
+    assert.equal(await field.inputValue(),body('中断前已保存的修改'));
     const layout=await editor.evaluate(dialog=>{
       const message=dialog.querySelector('[role=status]');
       const save=dialog.querySelector('[data-edit=save]');
@@ -118,8 +146,16 @@ async function run(engine){
       '小窗口应完整显示冲突提示和保存按钮 '+JSON.stringify(layout));
     const versions=await editor.locator('pre').allTextContents();
     assert.match(versions[0],/初始正文/);assert.match(versions[1],/外部修改/);assert.match(versions[2],/中断前已保存的修改/);
+    await editor.locator('pre').first().focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await editor.locator('pre:focus').innerText(),body('外部修改'));
+    await page.keyboard.press('Tab');
+    assert.equal(await editor.locator('pre:focus').innerText(),body('中断前已保存的修改'));
     await click('copy');
     assert.deepEqual(await page.evaluate(()=>window.outputs),[body('中断前已保存的修改')]);
+    await field.fill(body('初始正文'));
+    await status('草稿已保存');
+    assert.equal(await editor.locator('pre').last().textContent(),body('初始正文'));
     await field.fill(body('合并第一次'));
     fs.writeFileSync(file,body('第二次外部修改'));
     await click('save');
@@ -139,10 +175,73 @@ async function run(engine){
     assert.equal(await cancel,true);
     await closed();
     await open();
+    await field.fill(body('写入成功'));
+    const failState=route=>route.fulfill({status:500,json:{error:'模拟清单读取失败'}});
+    await page.route('**/api/state?*',failState);
+    await saveShortcut();await closed();
+    await page.locator('#toast').filter({hasText:'模拟清单读取失败'}).waitFor();
+    assert.match(await page.locator('#toast').innerText(),/已保存正文.*刷新失败/);
+    assert.equal(fs.readFileSync(file,'utf8'),body('写入成功'));
+    await page.unroute('**/api/state?*',failState);
+    await open();
     await field.fill(body('试用磁盘版本'));
     fs.writeFileSync(file,body('磁盘获选'));
     await click('save');await click('adopt');await click('discard');
     await page.waitForFunction(()=>document.querySelector('#editor textarea').value.endsWith('磁盘获选'));
+    await field.fill(body('待核对草稿'));
+    fs.writeFileSync(file,body('磁盘新版本'));
+    await click('save');await click('adopt');
+    await page.route('**/api/action',route=>route.request().postDataJSON().method==='adoptDisk'
+      ?route.fulfill({status:500,json:{error:'模拟正文读取失败'}}):route.continue(),{times:1});
+    await click('discard');await status('模拟正文读取失败');
+    assert.equal(await field.inputValue(),body('待核对草稿'));
+    assert.equal(m.db.prepare('SELECT body FROM drafts').get()?.body,body('待核对草稿'));
+    await pressEsc();await click('keep');await closed();
+    await open();
+    assert.equal(await field.inputValue(),body('待核对草稿'));
+    await click('adopt');
+    fs.writeFileSync(file,body('确认期间再次改动'));
+    await click('discard');
+    await editor.locator('pre').nth(1).getByText('确认期间再次改动').waitFor();
+    assert.equal(await field.inputValue(),body('待核对草稿'));
+    assert.equal(m.db.prepare('SELECT body FROM drafts').get()?.body,body('待核对草稿'));
+    await click('adopt');
+    let thirdVersion=false;
+    await page.route('**/api/action',async route=>{
+      const {method}=route.request().postDataJSON();
+      if(method!=='adoptDisk')return route.continue();
+      const id=m.state.skills[0].id;
+      const version=m.readSkillDocument(id,true).version;
+      const response=await fetch(server.url+'/api/action',{method:'POST',
+        headers:{'x-skillmanager-token':server.token,'content-type':'application/json'},
+        body:JSON.stringify({method:'editSkill',args:[id,body('另一窗口已提交'),version]})});
+      assert.equal(response.status,200);
+      thirdVersion=true;
+      await route.continue();
+    },{times:1});
+    await click('discard');
+    await page.waitForFunction(()=>!document.querySelector('#editor textarea').readOnly&&!document.querySelector('#editor dialog[open]'));
+    assert.equal(thirdVersion,true);
+    assert.equal(fs.readFileSync(file,'utf8'),body('另一窗口已提交'));
+    assert.equal(m.db.prepare('SELECT body FROM drafts').get()?.body,body('待核对草稿'));
+    assert.equal(await field.inputValue(),body('待核对草稿'));
+    await editor.locator('pre').nth(1).getByText('另一窗口已提交').waitFor();
+    await click('adopt');await click('discard');
+    await page.waitForFunction(()=>document.querySelector('#editor textarea').value.endsWith('另一窗口已提交'));
+    assert.equal(m.db.prepare('SELECT count(*) n FROM drafts').get().n,0);
+    assert.equal(await editor.locator('select').isVisible(),false);
+    await field.fill(body('另一窗口已处理的草稿'));
+    await status('草稿已保存');
+    await pressEsc();
+    m.db.prepare('DELETE FROM drafts WHERE body=?').run(body('另一窗口已处理的草稿'));
+    await click('discard');
+    await status('另一窗口');
+    assert.equal(await button('fork').isVisible(),true);
+    const stale=closeFromNative();
+    await click('keep');
+    assert.equal(await stale,false);
+    await click('fork');await status('草稿已保存');
+    assert.equal(m.db.prepare('SELECT body FROM drafts').get()?.body,body('另一窗口已处理的草稿'));
     await field.fill('草稿写入失败仍可复制');
     await page.route('**/api/action',route=>route.request().postDataJSON().method==='saveDraft'
       ?route.fulfill({status:400,json:{error:'模拟磁盘空间不足'}}):route.continue());
@@ -151,7 +250,9 @@ async function run(engine){
     await status('模拟磁盘空间不足');
     await click('copy');
     assert.equal(await page.evaluate(()=>window.outputs.at(-1)),'草稿写入失败仍可复制');
-    assert.equal(fs.readFileSync(file,'utf8'),body('磁盘获选'));
+    await status('已复制草稿');
+    assert.match(await editor.locator('[role=status]').innerText(),/模拟磁盘空间不足/);
+    assert.equal(fs.readFileSync(file,'utf8'),body('另一窗口已提交'));
     assert.deepEqual(errors,[]);
     console.log(engine.name(),'editor passed');
   }finally{

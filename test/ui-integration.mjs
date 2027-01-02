@@ -28,7 +28,8 @@ try{
   server=await startServer({home,root:home+'/data',watch:false,runner,dispatch:true,inventory:null});
   const m=server.manager,repo=m.repo('default');
   m.updatePreferences({autoClassify:false,autoDiscover:false,textSize:'large'});
-  for(const [section,name] of [['法律/合同实务','合同起草'],['法律/合同实务','合同审查'],['法律/证据','证据整理'],['办公/文档','排版'],['软件开发','测试'],['其他','总结']]){
+  for(const [section,name] of [['法律/合同实务','合同起草'],['法律/合同实务','合同审查'],['法律/证据','证据整理'],
+    ['办公/文档','排版'],['软件开发','测试'],['学术研究','文献综述'],['项目协作','交付清单'],['其他','总结']]){
     const dir=path.join(repo.path,section,name);
     fs.mkdirSync(dir,{recursive:true});
     fs.writeFileSync(dir+'/SKILL.md','---\nname: '+name+'\ndescription: 按要求完成'+name+'\n---\n'+(name.startsWith('合同')?'核对所需内容':'未选择的正文'));
@@ -84,6 +85,18 @@ try{
   await click('.view-tabs [data-menu-filter=favorites]');
   await flow('stay');
   assert((await loc('[name=goal]').inputValue()).includes('风险报告'));
+  await page.setViewportSize({width:850,height:570});
+  const roots=loc('.wf-category-roots button');
+  assert.ok(await roots.first().evaluate(b=>b.parentElement.scrollWidth>b.parentElement.clientWidth));
+  await roots.last().focus();
+  for(let i=await roots.count()-2;i>=0;i--){
+    await page.keyboard.press(engine==='webkit'?'Shift+Alt+Tab':'Shift+Tab');
+    assert.ok(await roots.nth(i).evaluate(button=>{
+      const row=button.parentElement.getBoundingClientRect(),rect=button.getBoundingClientRect();
+      return button===document.activeElement&&rect.left>=row.left-1&&rect.right<=row.right+1;
+    }),'键盘焦点所在的分类应完整显示');
+  }
+  await page.setViewportSize({width:1110,height:790});
   await click('.wf-category-roots button[aria-label=法律]');
   assert.equal(await loc('.wf-results button').count(),3);
   await click('.wf-category-children button[aria-label=合同实务]');

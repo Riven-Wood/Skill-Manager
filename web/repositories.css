@@ -1,3 +1,23 @@
+.first-connect { width:min(530px,100%); margin:clamp(26px,7vh,72px) auto 0; font-size:var(--label) }
+.connect-heading { display:flex; align-items:center; gap:10px; margin-bottom:10px }
+.connect-heading h2 { font-size:1.42em }
+.connect-heading .icon { color:var(--accent); width:25px; height:25px }
+.first-connect > p, .connect-impact { color:var(--muted) }
+.connect-sources { margin:18px 0 8px; border:1px solid var(--edge); border-radius:11px; overflow:hidden }
+.connect-sources button { display:flex; width:100%; gap:10px; justify-content:flex-start; text-align:left; padding:13px 14px; border:0; border-radius:0 }
+.connect-sources button + button { border-top:1px solid var(--line) }
+.connect-sources button:focus-visible { outline-offset:-2px }
+.connect-sources button:is(:hover,:focus-visible) { background:var(--soft) }
+.connect-sources button span:first-of-type { display:grid; gap:2px; flex:1; white-space:normal; overflow-wrap:anywhere }
+.connect-sources button span:last-of-type, .connect-sources .icon { color:var(--accent) }
+.connect-sources small { font-family:var(--code); margin:0 }
+.first-connect .actions { margin:10px 0 18px }
+.first-connect .subtle { padding-inline:4px; color:var(--accent) }
+.connect-impact { padding-top:14px; border-top:1px solid var(--line); font-size:var(--small) }
+.connect-impact button { min-height:24px; padding-block:0; font-size:inherit }
+.connect-impact p + p { margin-top:6px }
+@media(max-height:640px){ .first-connect { margin-top:22px } }
+
 .repository-context { position:relative; flex:none; margin:0 0 10px; z-index:12 }
 .repo-switch.subtle { display:flex; align-items:center; text-align:left; width:100%; gap:10px; padding:8px 12px 8px 10px; border:1px solid var(--edge); border-radius:10px; background:var(--bg); box-shadow:var(--shadow) }
 .repo-switch .icon { width:19px; height:19px; color:var(--accent) }

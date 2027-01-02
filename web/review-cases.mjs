@@ -12,18 +12,26 @@ export function caseText(item,esc){
 
 // Keep the form controls themselves as the draft. Template refreshes and other
 // task edits never replace an input or consume unsubmitted text.
-export function caseEditor({root,repo,send,esc,button,note,updatePlan}){
+export function caseEditor({root,repo,send,esc,button,note,updatePlan,templatesToRestore}){
   const templates=new Map(), originals=new WeakMap();
   const status=root.querySelector('.template-load'),list=root.querySelector('.review-templates'),drafts=root.querySelector('.review-drafts');
   const checked=()=>Array.from(root.querySelectorAll('[data-case]:checked'));
   const values=card=>Object.fromEntries(fields.map(([key])=>[key,card.querySelector(`[name="${key}"]`).value]));
   const clean=card=>!Object.values(values(card)).some(value=>value.trim());
   const select=card=>card.querySelector('[data-case]');
-  let serial=0,loading;
+  const dirty=(scope=drafts)=>Array.from(scope.querySelectorAll('[name]')).some(field=>field.value!==field.defaultValue);
+  function submitted(){
+    for(const card of drafts.children)if(select(card).checked){
+      for(const field of card.querySelectorAll('[name]'))field.defaultValue=field.value;
+    }
+  }
+  let serial=0,loading,previousCount;
   function update(){
     const count=checked().length;
+    if(count===previousCount)return;
+    previousCount=count;
     root.querySelector('.review-case-count').textContent=`已选 ${count} 项任务`;
-    if(!root.hidden)updatePlan(count);
+    if(root.isConnected&&!root.hidden)updatePlan(count);
   }
   function uncheckBlank(){
     for(const card of drafts.children)if(clean(card))select(card).checked=false;
@@ -34,7 +42,7 @@ export function caseEditor({root,repo,send,esc,button,note,updatePlan}){
     const card=document.createElement('article');
     card.className='review-draft';
     card.innerHTML=`<div class="actions">
-      <label><input type="checkbox" data-case checked>${editing?'修改模板':item.id?'编辑副本':'新任务'}</label>
+      <label><input type="checkbox" data-case ${item.id?'checked':''}>${editing?'修改模板':item.id?'编辑副本':'新任务'}</label>
       ${button('removeDraft','移除','subtle')}
       </div>
       ${fields.map(([key,label,max,placeholder])=>`<label for="${prefix}-${key}">${label}</label>
@@ -43,7 +51,7 @@ export function caseEditor({root,repo,send,esc,button,note,updatePlan}){
       <div class="actions">${button('saveTemplate',editing?'更新原模板':'保存为模板')}
         <small>${editing?'更新只影响以后复用。':'仅保存在当前仓库，不调用模型。'}</small></div>`;
     if(editing)originals.set(card,item);
-    for(const [key] of fields)card.querySelector(`[name="${key}"]`).value=item[key]||'';
+    for(const [key] of fields)card.querySelector(`[name="${key}"]`).defaultValue=item[key]||'';
     drafts.append(card);
     if(serial>1)card.querySelector('[name=name]').focus();
     update();
@@ -68,23 +76,31 @@ export function caseEditor({root,repo,send,esc,button,note,updatePlan}){
   function load(){
     return loading??=readTemplates();
   }
+  function templatePosition(){
+    return templatesToRestore??[...templates.values()].map(({item:{id,updatedAt},card})=>({id,updatedAt,checked:select(card).checked}));
+  }
   async function readTemplates(){
     status.textContent='正在读取当前仓库的模板…';
     try{
       const items=await send('templates',{repoId:repo.id});
-      if(!root.isConnected)return;
       status.replaceChildren();
-      const selected=new Set(checked().map(input=>input.value));
+      const previous=templatePosition();
+      templatesToRestore=null;
+      const byId=new Map(items.map(item=>[item.id,item]));
+      const changed=previous.some(({id,updatedAt,checked})=>checked&&byId.get(id)?.updatedAt!==updatedAt);
+      if(changed)status.textContent='原选模板已修改或删除，请重新选择验证任务。';
       list.replaceChildren();
       templates.clear();
-      items.forEach(item=>draw(item,selected.has(item.id)));
+      for(const {id,checked} of previous)if(byId.has(id)){
+        draw(byId.get(id),checked&&!changed);
+        byId.delete(id);
+      }
+      for(const item of byId.values())draw(item);
       update();
     }catch(error){
       loading=undefined;
-      if(root.isConnected){
-        status.innerHTML=button('reloadTemplates','重新读取模板');
-        note(error.message,true);
-      }
+      status.innerHTML=button('reloadTemplates','重新读取模板');
+      if(root.isConnected&&!root.hidden)note(error.message,true);
     }
   }
   function read(card,requireName){
@@ -128,7 +144,10 @@ export function caseEditor({root,repo,send,esc,button,note,updatePlan}){
       if(!changed){
         card.remove();
         select(row).focus();
-      }else if(original)originals.set(card,saved);
+      }else{
+        for(const [key] of fields)card.querySelector(`[name="${key}"]`).defaultValue=saved[key];
+        if(original)originals.set(card,saved);
+      }
       update();
       note(changed?'模板已保存，之后输入的内容仍在编辑区。':'已保存在「'+repo.name+'」，未提交验证。');
       return;
@@ -155,10 +174,10 @@ export function caseEditor({root,repo,send,esc,button,note,updatePlan}){
     }else{
       const card=e.target.closest('.review-draft');
       if(!card)return;
-      select(card).checked=true;
+      select(card).checked=!clean(card);
     }
     update();
   };
   addDraft();
-  return {load,selection,handle,count:()=>checked().length};
+  return {load,selection,handle,dirty,submitted,templatePosition,count:()=>checked().length};
 }

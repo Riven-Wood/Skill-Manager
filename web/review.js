@@ -1,6 +1,6 @@
 import {caseEditor} from './review-cases.mjs';
 import {caseList,results,tested,differentEdits,compareReports} from './review-results.mjs';
-import {callPlan,callSummary} from './review-calls.mjs';
+import {callPlan,callSummary,validationCalls} from './review-calls.mjs';
 import {referenceHtml} from './structure-references.mjs';
 
 const purposes={
@@ -39,18 +39,18 @@ const criteria='每组独立运行 3 次，满分 100 分。分别比较修改�
 const editable=f=>f.kind==='edit' && (!f.file||f.file==='SKILL.md');
 const dateLabel=timestamp=>new Date(timestamp).toLocaleString('zh-CN',{hour12:false});
 
-export function openReview({host,repo,targets,available,visible,excluded,agent,action,refresh,esc,icon,title,manageAgents,chooseRepo,onCreated,onReselect,onNew,onExit,recordId}){
+export function openReview({host,repo,targets,available,visible,excluded,agent,action,refresh,esc,icon,title,manageAgents,chooseRepo,onCreated,onReselect,onNew,onExit,recordId,position}){
   const find=selector=>host.querySelector(selector);
   const send=(op,params={})=>action('review',[{op,...params}]);
   const button=(op,label,style='')=>`<button data-review="${op}" class="${style}">${label}</button>`;
   const text=value=>`<p class="review-text">${esc(value)}</p>`;
   const selection=()=>Array.from(host.querySelectorAll('input[data-finding]:checked, input[data-plan]:checked'),input=>input.value);
-  let current,busy,timer,confirming,historyPosition;
+  let current,busy,timer,confirming,historyPosition,disposed=false;
   let editor,baseline,savedSetup;
   const referenceTokens=new Map();
   const overLimit=()=>!wholeLibrary&&modeOf()!=='structure'&&targets?.length>50;
-  const canLeave=()=>!busy||['history','open','refresh','previous','next'].includes(busy);
-  const active=()=>host.isConnected;
+  const canLeave=()=>!busy||['history','open','refresh','previous','next','compare','reselect'].includes(busy.op);
+  const active=operation=>!disposed&&host.isConnected&&(!operation||busy===operation);
   const access=agent.available?'':`<p class="notice">${esc(agent.reason||'请检查 Codex 的接入状态。')}</p>${button('agents','管理 Agent')}`;
   const quota=`${esc(agent.name||'Codex')} 将在独立会话中处理技能和任务材料，使用已登录账号的额度。`;
   const backToRepos=chooseRepo?button('repo','切换仓库','subtle'):'';
@@ -61,8 +61,8 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
     const scroll=updating?find('.review-body').scrollTop:0;
     const expanded=updating?Array.from(host.querySelectorAll('details'),item=>item.open):[];
     const focused=updating&&host.contains(document.activeElement)?document.activeElement.dataset:null;
-    if(host.dataset.phase==='setup'&&phase==='history'){
-      savedSetup={nodes:[...host.childNodes],scroll:find('.review-body').scrollTop};
+    if(host.dataset.phase==='setup'&&(phase==='history'||editor?.dirty())){
+      savedSetup={nodes:[...host.childNodes],position:setupPosition()};
     }
     host.dataset.phase=phase;
     host.innerHTML=`<header>
@@ -77,7 +77,7 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
     <div class="review-notice" role="status" hidden></div>
     <footer>${tools}</footer>`;
     if(expanded.length)host.querySelectorAll('details').forEach((item,i)=>item.open=!!expanded[i]);
-    const target=focused?.review&&Array.from(host.querySelectorAll('[data-review]')).find(b=>b.dataset.review===focused.review&&b.dataset.id===focused.id);
+    const target=focused?.review&&Array.from(host.querySelectorAll('[data-review]:enabled')).find(b=>b.dataset.review===focused.review&&b.dataset.id===focused.id);
     (target||find('h2')).focus({preventScroll:true});
     find('.review-body').scrollTop=scroll;
   }
@@ -101,10 +101,32 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
     </details>`;
   }
 
-  const picked=new Set(targets?.map(s=>s.id));
+  const previous=position?.repoId===repo.id?position:null;
+  const restored=previous?.ids?previous:previous?.setup;
   const byId=new Map(available.map(s=>[s.id,s]));
-  const ordered=[...(targets||[]),...available.filter(s=>!picked.has(s.id))];
-  let wholeLibrary=false,onlyPicked=false,method='regular',integration='auto',optimization='regular';
+  const changed=restored&&(restored.wholeLibrary&&restored.scope.length!==available.length||
+    restored.scope.some(({id,revision,hash})=>{
+      const item=byId.get(id);
+      return !item||item.revision!==revision||item.hash!==hash;
+    }));
+  const pinned=new Set(restored?.pinned??targets?.map(s=>s.id));
+  const ordered=[...[...pinned].map(id=>byId.get(id)).filter(Boolean),...available.filter(s=>!pinned.has(s.id))];
+  const picked=new Set(changed?[]:restored?.ids??pinned);
+  let {wholeLibrary=false,onlyPicked=false,method='regular',integration='auto',optimization='regular',previousSearch=''}=restored||{};
+  if(changed)wholeLibrary=onlyPicked=false;
+  function setupPosition(){
+    return {ids:[...picked],pinned:[...pinned],wholeLibrary,onlyPicked,method,integration,optimization,previousSearch,
+      scope:targets.map(({id,revision,hash})=>({id,revision,hash})),
+      search:find('.review-search').value,listScroll:find('.review-list').scrollTop,scroll:find('.review-body').scrollTop,
+      costOpen:find('.review-cost').open,rosterOpen:find('.review-roster').open,
+      templates:editor?.templatePosition()??restored?.templates};
+  }
+  function currentPosition(){
+    const base={repoId:repo.id,page,recordId:current?.id};
+    if(host.dataset.phase==='setup')return {...base,...setupPosition()};
+    return {...base,ids:null,setup:savedSetup?.position,historyPosition,phase:host.dataset.phase,
+      selected:selection(),scroll:find('.review-body').scrollTop};
+  }
   const integrating=()=>['auto','merge','suite'].includes(method);
   const targetsForReview=()=>wholeLibrary?available:[...picked].map(id=>byId.get(id));
   const modeOf=()=>['regular','deep'].includes(method)?method:'structure';
@@ -146,7 +168,7 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
       return;
     }
     const estimate=mode==='structure'?'比较目录 1 次，每组全文核对 1 次':
-      mode==='regular'?'预计调用 1 次':count?`预计调用 ${1+count*7} 或 ${1+count*10} 次`:'请先添加验证任务';
+      mode==='regular'?'预计调用 1 次':count?`${count} 项任务 · 预计调用 ${1+validationCalls(count,false)} 或 ${1+validationCalls(count,true)} 次`:'请选择或填写验证任务';
     find('.review-cost summary').textContent=`使用 ${agent.name||'Codex'} 额度 · ${estimate}`;
     plan.textContent=(mode==='structure'?'先比较名称、说明与正文节选，再核对候选组全文。':'初审读取正文和引用的文字附件。')+(mode==='deep'&&!count?'请勾选要验证的任务。':callPlan(mode,count));
   }
@@ -157,6 +179,9 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
   }
   function renderList(){
     const list=find('.review-list'),items=matches();
+    const search=find('.review-search');
+    search.placeholder=onlyPicked?'在已选技能中搜索':'搜索技能名称或用途';
+    search.setAttribute('aria-label',onlyPicked?'搜索已选技能':'搜索可审查技能');
     list.innerHTML=items.map(item=>{
       const label=title(item);
       return `<label title="${esc(item.path)}">
@@ -165,12 +190,44 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
         <span class="muted">${esc(item.description||item.path)}</span>
         ${item.suite?`<span class="chip">${esc(item.suite)}</span>`:''}
       </label>`;
-    }).join('')||`<p class="muted">${!available.length?'这个仓库还没有可审查的技能。':onlyPicked&&!picked.size?'还没有选择技能，请切换到全部技能。':'没有匹配的技能。'}</p>`;
+    }).join('')||`<p class="muted">${!available.length?'这个仓库还没有可审查的技能。':onlyPicked&&!picked.size?'还没有选择技能，请切换到全部技能。':'没有匹配的技能。'} ${search.value?button('clearSearch','清空搜索'):''}</p>`;
     list.scrollTop=0;
     const select=find('[data-review=pickAll]');
     select.textContent=`全选结果 (${items.length})`;
     select.disabled=!items.length;
     select.hidden=onlyPicked;
+  }
+  function setSearch(value){
+    const input=find('.review-search');
+    input.value=value;
+    renderList();
+    updateScope();
+    input.focus();
+  }
+  function focusSearch(){
+    const field=find('.review-search');
+    if(confirming||busy||!field?.getClientRects().length)return false;
+    field.focus();field.select();
+    return true;
+  }
+  function listKey(event){
+    if(event.isComposing||event.keyCode===229||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    const target=event.target;
+    if(target.matches('.review-search')){
+      if(event.key==='Escape'&&target.value){
+        event.preventDefault();
+        setSearch('');
+      }else if(event.key==='ArrowDown'&&find('[data-target]')){
+        event.preventDefault();
+        find('[data-target]').focus();
+      }
+    }else if(target.matches('[data-target]')&&['ArrowUp','ArrowDown'].includes(event.key)){
+      event.preventDefault();
+      const row=target.closest('label');
+      const next=event.key==='ArrowDown'?row.nextElementSibling:row.previousElementSibling;
+      if(next)next.querySelector('input').focus();
+      else if(event.key==='ArrowUp')find('.review-search').focus();
+    }
   }
   function updateScope(){
     targets=targetsForReview();
@@ -179,10 +236,13 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
       !count?'请选择要审查的技能':integrating()&&count<2?'整合至少需要 2 个技能':
       method==='suite'&&targets.filter(t=>!t.suite).length<2?'至少选择 2 个尚未加入套件的技能':'';
     const create=find('[data-review=create]');
-    create.disabled=!!issue||!agent.available||batchReview()&&!batches;
-    create.textContent=wholeLibrary?{regular:'开始整库优化分析',auto:'分析整库整合方案',merge:'分析整库合并机会',suite:'分析整库套件方案',split:'开始整库拆分分析'}[method]:{regular:'生成优化建议',deep:'开始深度验证',split:'生成拆分方案',auto:'生成整合方案',merge:'生成合并方案',suite:'生成套件方案'}[method];
+    create.disabled=!!issue||!agent.available||batchReview()&&!batches||method==='deep'&&!editor?.count();
+    create.textContent=wholeLibrary?{regular:'开始整库优化分析',auto:'分析整库整合方案',merge:'分析整库合并机会',suite:'分析整库套件方案',split:'开始整库拆分分析'}[method]:{regular:'生成优化建议',deep:'核对验证任务',split:'生成拆分方案',auto:'生成整合方案',merge:'生成合并方案',suite:'生成套件方案'}[method];
     const summary=find('.review-summary');
-    summary.textContent=issue||`${wholeLibrary?'整库':'已选'} ${count} 个技能 · 确认后才会修改文件`;
+    const hidden=!wholeLibrary&&find('.review-search').value.trim()?count-host.querySelectorAll('[data-target]:checked').length:0;
+    const range=wholeLibrary?'整库':'已选';
+    const outsideSearch=hidden?` · ${hidden} 项不在搜索结果中`:'';
+    summary.textContent=(issue||`${range} ${count} 个技能`)+outsideSearch+(issue?'':' · 确认后才会修改文件');
     summary.classList.toggle('notice',!!issue&&count>0);
     find('.review-custom').hidden=wholeLibrary;
     find('.review-entire').hidden=!wholeLibrary;
@@ -207,9 +267,13 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
     for(const group of host.querySelectorAll('[data-methods]'))group.hidden=group.dataset.methods!==purpose;
     find('.review-method-help').textContent=batchReview()?'逐个检查全库技能，自动分批处理，所有优化建议汇总到一份报告。':methods[method].help;
     find('.review-inputs').hidden=mode!=='deep';
+    find('[data-review=tasks]').hidden=mode!=='deep';
     if(batchReview())find('[data-methods=optimize]').hidden=true;
     if(mode==='deep'){
-      editor??=caseEditor({root:find('.review-inputs'),repo,send,esc,button,note,updatePlan});
+      editor??=caseEditor({root:find('.review-inputs'),repo,send,esc,button,note,templatesToRestore:restored?.templates,updatePlan:count=>{
+        updateScope();
+        updatePlan(count);
+      }});
       editor.load();
     }
     updateScope();
@@ -225,17 +289,20 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
           <button data-review="whole" data-purpose="${key}" aria-label="${name} · 整库智能分析">${icon('repo')}整库智能分析</button>
         </div>`).join('')}
       </div>
-      <div class="review-methods" role="group" aria-label="优化方式" data-methods="optimize">${choices(['regular','deep'])}</div>
-      <div class="review-methods" role="group" aria-label="整合方式" data-methods="integrate">${choices(['auto','merge','suite'])}</div>
-      <p class="review-method-help muted"></p>
+      <div class="review-settings">
+        <div class="review-methods" role="group" aria-label="优化方式" data-methods="optimize">${choices(['regular','deep'])}</div>
+        <div class="review-methods" role="group" aria-label="整合方式" data-methods="integrate">${choices(['auto','merge','suite'])}</div>
+        <p class="review-method-help muted"></p>
+      </div>
       <div class="review-heading"><h3>审查范围</h3><span class="chip manual review-count"></span>
         ${button('custom','改为自选技能','subtle')}
+        ${button('tasks','选择或填写验证任务','subtle')}
       </div>
       <div class="review-custom">
-        ${excluded?`<p class="notice">${excluded} 项只读、不可用或已移除的技能未纳入审查。</p>`:''}
+        ${excluded&&!changed?`<p class="notice">${excluded} 项只读、不可用或已移除的技能未纳入审查。</p>`:''}
         <div class="review-filters">
-          <label>${icon('search')}<input class="review-search" type="search" aria-label="搜索可审查技能" placeholder="搜索技能名称或用途"></label>
-          ${button('pickAll','全选结果','subtle')}${button('onlyPicked','','subtle')}${button('clear','清空','subtle')}
+          <label>${icon('search')}<input class="review-search" type="search" aria-label="搜索可审查技能" aria-keyshortcuts="Meta+f Control+f" placeholder="搜索技能名称或用途"></label>
+          ${button('pickAll','全选结果','subtle')}${button('onlyPicked','','subtle')}${button('clear','清空已选','subtle')}
         </div>
         ${button('currentOnly','','subtle')}
         <div class="review-list" role="group" aria-label="可审查技能"></div>
@@ -248,8 +315,8 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
         </details>
       </div>
       <div class="review-inputs" hidden>
-        <p class="muted">勾选已保存的任务或填写新任务。各项独立运行和盲评，共用同一组技能。运行时不读取其他文件或联网。</p>
-        <div class="actions"><h3>验证任务</h3><span class="review-case-count chip manual"></span></div>
+        <div class="actions"><h3 tabindex="-1">验证任务</h3><span class="review-case-count chip manual"></span></div>
+        <p class="muted">各项任务使用同一组技能，分别运行和盲评。运行时不读取其他文件或联网。</p>
         <div class="template-load"></div><div class="review-templates"></div>
         <div class="review-drafts"></div>
         ${button('addDraft','添加新任务')}
@@ -260,20 +327,33 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
         <details class="review-cost" ${access?'hidden':''}><summary></summary>
           <p>${quota}</p><p class="review-plan"></p>
         </details>${access}</div>${button('create','','primary')}`);
-    find('.review-search').oninput=renderList;
+    find('.review-custom').onkeydown=listKey;
+    find('.review-search').oninput=()=>{renderList();updateScope()};
+    if(restored){
+      find('.review-search').value=restored.search;
+      find('.review-cost').open=restored.costOpen;
+      find('.review-roster').open=restored.rosterOpen;
+    }
     renderList();
     updateMode();
+    if(changed)note(restored.wholeLibrary?'整库技能清单或版本已变化，请重新选择技能或点击「整库智能分析」。':
+      '原选技能已变化或不可用，已清空勾选。请重新选择要审查的技能。',true);
+    else if(restored){
+      find('.review-list').scrollTop=restored.listScroll;
+      find('.review-body').scrollTop=restored.scroll;
+    }
   }
 
   const historyTools=button('history',icon('refresh')+'刷新');
-  let page=1;
+  let page=previous?.page??1;
   const list=(number,known)=>send('list',{repoId:repo.id,page:number,known});
   async function history(number=page){
+    const operation=busy;
     const response=await list(number);
-    if(active())showHistory(response);
+    if(active(operation))showHistory(response);
   }
   function rowHtml(r){
-    const excluded=baseline&&(r.mode!=='deep'||r.id===baseline.id);
+    const excluded=baseline&&(r.mode!=='deep'||r.id===baseline.record.id);
     return `<button ${excluded?'disabled':''} data-review="open" data-id="${esc(r.id)}" data-status="${esc(statusOf(r))}" class="review-row">
       <span><strong>${scopeTitle(r.targets,r.wholeLibrary,r.targetCount)}</strong>
       ${r.task?`<span>${esc(r.task)}</span>`:''}
@@ -283,6 +363,7 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
   }
   function showHistory({items:reports,page:number,pages,total}){
     current=null;
+    const setupButton=savedSetup||host.dataset.phase==='setup'?'返回审查设置':'新建审查';
     const changedPage=number!==page;
     page=number;
     const pager=pages>1?`<div class="review-pages">
@@ -290,9 +371,9 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
       <span>${page} / ${pages}</span>
       <button data-review="next" ${page===pages?'disabled':''}>下一页</button></div>`:'';
     view('history',baseline?'选择另一份深度验证报告':'审查记录',`
-      ${baseline?`<p>正在对照 ${esc(dateLabel(baseline.createdAt))} 的报告。${button('cancelCompare','取消比较')}</p>`:''}
+      ${baseline?`<p>正在对照 ${esc(dateLabel(baseline.record.createdAt))} 的报告。${button('cancelCompare','取消比较')}</p>`:''}
       <p class="muted">${esc(repo.name)} · ${total} 条记录</p>
-      ${reports.length?reports.map(rowHtml).join(''):'<h3>暂无审查记录</h3><p>点击「新建审查」选择技能和审查方式。</p>'}`,
+      ${reports.length?reports.map(rowHtml).join(''):`<h3>暂无审查记录</h3><p>点击「${setupButton}」选择技能和审查方式。</p>`}`,
       historyTools+pager);
     if(changedPage)find('.review-body').scrollTop=0;
     if(historyPosition){
@@ -411,12 +492,14 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
       apply.textContent=structure?(count?`应用 ${count} 项方案`:'应用所选方案'):(count?`备份并应用 ${count} 项`:'备份并应用');
     }
     if(start){
+      const tasks=current.cases?.length||1;
       start.textContent=count?`验证 ${count} 项修改`:'仅比较原版与最少指令版';
-      find('.selection-plan').textContent=callPlan('deep',current.cases?.length||1,count>0);
+      find('.review-cost summary').textContent=`使用 ${agent.name||'Codex'} 额度 · 还需 ${validationCalls(tasks,count>0)} 次`;
+      find('.selection-plan').textContent=callPlan('deep',tasks,count>0);
     }
   }
 
-  function show(r){
+  function show(r,selected=[]){
     current=r;
     const {phase,progress}=r;
     const step=backgroundSteps[phase];
@@ -446,19 +529,20 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
       </section>`;
       tools+=button('refresh',icon('refresh')+'刷新');
       if(status==='paused'&&onReselect)tools+=button('reselect','重新选择');
-      if(!running(r)&&agent.available)tools+=button('retry',{manual:'转到后台',failed:'重试',paused:'继续执行'}[status],'primary');
+      if(!running(r)&&agent.available)tools+=`<small>使用 ${name} 额度</small>`+button('retry',{manual:'转到后台',failed:'重试',paused:'继续执行'}[status],'primary');
     }
     if(phase==='select'){
       body+=r.findings.some(editable)
-        ?'<p>勾选要验证的建议，比较原版、修改版和最少指令三组结果。若不勾选，只比较原版和最少指令。验证期间不会修改技能。</p>'
+        ?'<p>默认比较原版和最少指令版。勾选建议可加入修改版，验证期间不改动技能文件。</p>'
         :'<p>本次没有可直接修改的正文建议，将比较原版和最少指令两组结果。</p>';
-      body+=`<p>${esc(agent.name||'Codex')} 将逐项使用已提交的任务和材料。每项单独盲评，仅向评审提供该任务的材料、评分条件与匿名成果。</p><p class="selection-plan" aria-live="polite"></p>`;
+      body+='<p class="muted">逐项盲评时，评审仅收到该任务的材料、评分条件和匿名成果。</p>';
       if(access)body+=access;
-      else tools+=button('start','','primary');
+      else tools+='<details class="review-cost"><summary aria-live="polite"></summary><p class="selection-plan"></p></details>'+button('start','','primary');
     }
     if(structure){
       if(phase==='applied'){
-        body+=`<p class="healthy">已应用 ${r.applied.length} 项方案。保留这条记录和回收站中的原文件，以便恢复。</p>`;
+        const trash=r.plans?.some(plan=>r.applied.includes(plan.id)&&plan.kind!=='suite');
+        body+=`<p class="healthy">已应用 ${r.applied.length} 项方案。请保留这条记录${trash?'和回收站中的原文件':''}，以便恢复。</p>`;
         tools+=button('restore','恢复原技能');
       }
       if(phase==='restored')body+='<p class="healthy">已恢复原技能及其位置。</p>';
@@ -488,6 +572,7 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
       ${step||phase==='select'?button('cancel','取消任务','subtle'):''}
       ${button('delete','删除记录','subtle error')}</div>`;
     view(phase,reviewName(r),body,tools,stageLabel(r));
+    if(selected.length)for(const input of host.querySelectorAll('[data-finding],[data-plan]'))input.checked=selected.includes(input.value);
     updateSelection();
     if(structure&&phase==='ready'&&r.plans?.length)previewReferences(r);
     if(running(r))poll(()=>send('get',{id:r.id,known:statusKey(r)}),next=>{
@@ -543,7 +628,7 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
     const selected=selection();
     let report,extra='';
     const messages={
-      create:['确认验证任务与技能版本',esc(agent.name||'Codex')+' · '+esc(callPlan('deep',request?.cases.length)),'确认提交验证'],
+      create:['确认验证任务与技能版本','使用 '+esc(agent.name||'Codex')+' 额度。'+esc(callPlan('deep',request?.cases.length)),'确认提交验证'],
       apply:[`应用所选的 ${selected.length} 项修改？`,'将先备份技能正文，再一次性应用所选修改。未选择的建议将保留在报告中。','确认应用'],
       restore:['恢复本次修改前的正文？','恢复会另外备份当前正文。如果正文出现其他修改，将停止恢复。','确认恢复'],
       cancel:['取消本次任务？','取消后将停止后台处理，保留审查记录，不会改动技能。','确认取消'],
@@ -575,23 +660,64 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
       const replace=plans.some(p=>p.kind!=='suite')?'新技能将移入回收站，恢复原技能及其共享入口。':'';
       messages.restore=['恢复原技能？',moves+replace+'文件已修改或原位置被占用时，恢复会停止。','确认恢复'];
     }
-    const [heading,message,label]=messages[op];
-    confirming={op,selected,request,referenceToken:report?.token};
+    ask({op,selected,request,referenceToken:report?.token},messages[op],extra);
+  }
+
+  function ask(pending,[heading,message,label],extra=''){
+    const trigger=pending.trigger||(host.contains(document.activeElement)?document.activeElement:find(`[data-review="${pending.op}"]`));
+    confirming={...pending,trigger};
     find('.review-body').inert=true;
     find('header').inert=true;
     find('footer').hidden=true;
-    host.insertAdjacentHTML('beforeend',`<div class="review-confirm ${extra?'review-expanded':''}"><h3 tabindex="-1">${heading}</h3><p>${message}</p>${extra}
-      <div class="actions">${button('back','返回')}${button('confirm',label,op==='delete'?'error':'primary')}</div></div>`);
-    find(extra?'.review-confirm h3':'[data-review=back]').focus();
+    const editing=pending.op==='leave'&&host.dataset.phase==='setup'&&method==='deep';
+    const cancel=editing?'继续编辑':pending.next?'取消':'返回';
+    host.insertAdjacentHTML('beforeend',`<div class="review-confirm ${extra?'review-expanded':''}" role="group" aria-labelledby="review-question" aria-describedby="review-consequence"><h3 id="review-question" tabindex="-1">${heading}</h3><p id="review-consequence">${message}</p>${extra}
+      <div class="actions">${button('back',cancel)}${button('confirm',label,pending.next||pending.op==='delete'?'error':'primary')}</div></div>`);
+    find(extra?'.review-confirm h3':'[data-review=back]').focus({preventScroll:true});
+    if(!extra&&trigger?.closest('.review-body'))trigger.scrollIntoView({block:'nearest'});
   }
 
-  function back(){
+  function back(accepted=false){
+    const pending=confirming;
+    confirming=null;
     find('.review-confirm').remove();
     find('.review-body').inert=false;
     find('header').inert=false;
     find('footer').hidden=false;
-    find(`[data-review="${confirming.op}"]`)?.focus();
-    confirming=null;
+    (pending.trigger||find('h2')).focus({preventScroll:true});
+    if(!accepted)pending.cancelled?.();
+    return pending;
+  }
+
+  function navigate(next,cancelled=()=>{},discarded=next){
+    if(confirming){
+      find('[data-review=back]').focus();
+      cancelled();
+      return;
+    }
+    if(!canLeave()){
+      note('正在处理，请稍后再离开。');
+      cancelled();
+      return;
+    }
+    busy=null;
+    if(!editor?.dirty()){next();return}
+    ask({op:'leave',next:discarded,cancelled},['放弃未保存的验证任务？','离开后将丢失未保存的输入。可先返回深度验证，将任务保存为模板。','放弃并离开']);
+  }
+
+  async function submitReview(request){
+    const body=find('.review-body');
+    body.inert=true;
+    try{
+      const created=await send('create',request);
+      if(!active())return;
+      if(request.mode==='deep')editor.submitted();
+      show(created);
+      if(!request.wholeLibrary)onCreated(request.skillIds);
+      if(savedSetup)note('已保留未提交的验证任务，可选择「返回审查设置」继续编辑。');
+    }finally{
+      body.inert=false;
+    }
   }
 
   function resumeSetup(){
@@ -599,25 +725,37 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
     current=baseline=historyPosition=null;
     host.dataset.phase='setup';
     host.replaceChildren(...savedSetup.nodes);
-    find('.review-body').scrollTop=savedSetup.scroll;
+    find('.review-body').scrollTop=savedSetup.position.scroll;
+    find('.review-list').scrollTop=savedSetup.position.listScroll;
     find('[data-review=history]').focus({preventScroll:true});
     savedSetup=null;
     if(batchReview())updateMode();
+    else if(method==='deep'){
+      updateScope();
+      updatePlan(editor.count());
+    }
   }
   function escape(){
-    if(!canLeave())return;
+    if(!canLeave()){note('正在处理，请稍后再离开。');return}
+    busy=null;
     if(confirming){back();return}
     if(baseline){find('[data-review=cancelCompare]').click();return}
     if(historyPosition&&current){find('[data-review=history]').click();return}
     if(savedSetup){resumeSetup();return}
-    onExit();
+    navigate(onExit);
   }
   host.oninput=()=>{if(host.dataset.phase==='setup')note('')};
   host.onchange=e=>{
     const id=e.target.dataset.target;
     if(!id){updateSelection();return}
     if(e.target.checked)picked.add(id);else picked.delete(id);
-    if(onlyPicked)renderList();
+    if(onlyPicked){
+      const row=e.target.closest('label');
+      const next=row.nextElementSibling||row.previousElementSibling;
+      if(next)row.remove();
+      else renderList();
+      (next?.querySelector('input')||find('[data-review=onlyPicked]')).focus();
+    }
     updateScope();
   };
   host.onclick=async e=>{
@@ -625,16 +763,17 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
     const b=e.target.closest('[data-review]');
     if(!b)return;
     const op=b.dataset.review;
-    if(op==='close'&&canLeave()){escape();return}
+    if(op==='close'){escape();return}
+    if(op==='resume'&&canLeave()){busy=null;resumeSetup();return}
+    if(op==='repo'||op==='new'||op==='agents'){
+      navigate({repo:chooseRepo,new:onNew,agents:manageAgents}[op]);
+      return;
+    }
     if(busy)return;
-    busy=op;
+    const operation=busy={op};
     note('');
     try{
       switch(op){
-        case 'repo':chooseRepo();break;
-        case 'new':onNew();break;
-        case 'resume':resumeSetup();break;
-        case 'agents':manageAgents();break;
         case 'optimize':case 'integrate':case 'split':
           wholeLibrary=false;
           method=op==='optimize'?optimization:op==='integrate'?integration:op;
@@ -657,16 +796,29 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
           if(method==='regular')method=optimization;
           updateMode();
           break;
-        case 'onlyPicked':case 'clear':case 'pickAll':case 'currentOnly':
-          if(op==='onlyPicked'){
-            onlyPicked=!onlyPicked;
-            find('.review-search').value='';
+        case 'tasks':{
+          const heading=find('.review-inputs h3');
+          heading.focus();
+          heading.scrollIntoView({block:'start'});
+          break;
+        }
+        case 'clearSearch':setSearch('');break;
+        case 'onlyPicked':
+          if(!onlyPicked)previousSearch=find('.review-search').value;
+          onlyPicked=!onlyPicked;
+          setSearch(onlyPicked?'':previousSearch);
+          break;
+        case 'clear':case 'pickAll':case 'currentOnly':
+          if(op==='clear'){
+            picked.clear();
+            if(onlyPicked)find('.review-search').value=previousSearch;
+            onlyPicked=false;
           }
-          if(op==='clear'){picked.clear();onlyPicked=false}
           if(op==='pickAll')for(const s of matches())picked.add(s.id);
           if(op==='currentOnly')for(const id of picked)if(!visible.has(id))picked.delete(id);
           renderList();
           updateScope();
+          if(b.hidden||b.disabled)find('.review-search').focus();
           break;
         case 'create':{
           const mode=modeOf();
@@ -677,27 +829,34 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
             await confirm('create',request);
             break;
           }
-          const created=await send('create',request);
-          show(created);
-          if(!request.wholeLibrary)onCreated(request.skillIds);
+          await submitReview(request);
           break;
         }
         case 'addDraft':case 'removeDraft':case 'reloadTemplates':case 'saveTemplate':case 'copyTemplate':case 'editTemplate':
         case 'deleteTemplate':case 'keepTemplate':case 'confirmTemplateDelete':
+          if(op==='removeDraft'&&editor.dirty(b.closest('article'))){
+            ask({op,trigger:b,next:()=>editor.handle(op,b)},['移除这个验证任务？','将丢失该任务未保存的输入，已保存的模板会保留。','确认移除']);
+            break;
+          }
           await editor.handle(op,b);
           break;
         case 'references':await previewReferences(current);break;
         case 'compare':{
           const record=current;
           const response=await list(page);
-          baseline=record;
+          if(!active(operation))return;
+          baseline={record,selected:selection(),historyPosition,page};
+          historyPosition=null;
           showHistory(response);
           break;
         }
         case 'cancelCompare':{
-          const record=baseline;
+          const {record,selected}=baseline;
+          historyPosition=baseline.historyPosition;
+          page=baseline.page;
           baseline=null;
-          show(record);
+          show(record,selected);
+          find('[data-review=compare]').focus();
           break;
         }
         case 'history':await history();break;
@@ -705,15 +864,15 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
         case 'next':await history(page+1);break;
         case 'reselect':
           await refresh();
-          if(!active())return;
-          onReselect(current.targets.map(t=>t.id),current.targets);
+          if(!active(operation))return;
+          navigate(()=>onReselect(current.targets.map(t=>t.id),current.targets));
           break;
         case 'open':case 'refresh':{
           const next=await send('get',{id:b.dataset.id||current.id});
-          if(!active())return;
+          if(!active(operation))return;
           if(op==='open'&&baseline){
             if(!tested(next))throw Error('该记录还没有盲评结果，请选择另一份报告。');
-            view('compare','比较验证报告',compareReports(baseline,next,esc),button('cancelCompare','返回原报告')+button('history','重新选择'));
+            view('compare','比较验证报告',compareReports(baseline.record,next,esc),button('cancelCompare','返回原报告')+button('history','重新选择'));
             break;
           }
           if(op==='open')historyPosition={id:b.dataset.id,scroll:find('.review-body').scrollTop};
@@ -727,36 +886,55 @@ export function openReview({host,repo,targets,available,visible,excluded,agent,a
         case 'apply':case 'restore':case 'cancel':case 'delete':await confirm(op);break;
         case 'back':back();break;
         case 'confirm':{
-          const {op,selected,request,referenceToken}=confirming;
-          back();
+          const {op,selected,request,referenceToken,next}=back(true);
+          if(next){await next();break}
           if(op==='create'){
-            show(await send(op,request));
-            onCreated(request.skillIds);
+            await submitReview(request);
             break;
           }
           const response=await send(op,{id:current.id,...(op==='apply'?{selected,referenceToken}:{})});
-          if(op==='delete')await history();
-          else show(response);
-          if(op==='apply'||op==='restore')await refresh();
+          if(op==='delete'){
+            current=historyPosition=null;
+            view('history','审查记录','<p>正在更新审查记录…</p>',historyTools);
+            try{await history();note('已删除审查记录。')}
+            catch(error){note('已删除审查记录，但列表未更新。请点击「刷新」。'+error.message,true)}
+            break;
+          }
+          show(response);
+          if(op==='apply'||op==='restore'){
+            try{await refresh()}
+            catch(error){note((op==='apply'?'已应用修改':'已恢复原技能')+'，但技能库尚未刷新。'+error.message,true)}
+          }
           break;
         }
       }
     }catch(error){
-      if(active()){
+      if(active(operation)){
         if(op==='create'&&batchReview()){batches=undefined;updateScope();updatePlan()}
         note(error.message+(op==='create'&&batchReview()?' 请重新点击「整库智能分析」核对批次。':''),true);
       }
     }
-    finally{busy=false}
+    finally{if(busy===operation)busy=null}
   };
-  if(targets)setup();
-  else{
+  const openHistory=!targets;
+  if(targets||restored)setup();
+  if(openHistory){
     view('history','审查记录','<p class="muted">正在读取审查记录…</p>',historyTools);
-    busy='history';
+    const operation=busy={op:'history'};
     const load=recordId?send('get',{id:recordId}).then(record=>{
-      if(active())show(record);
+      if(!active(operation))return;
+      historyPosition=previous?.historyPosition;
+      show(record,previous?.phase===record.phase?previous.selected:[]);
     }):history();
-    load.catch(error=>{if(active())note(error.message,true)}).finally(()=>{busy=false});
+    load.then(()=>{
+      if(active(operation)&&previous?.phase===host.dataset.phase)find('.review-body').scrollTop=previous.scroll;
+    }).catch(error=>{if(active(operation))note(error.message,true)}).finally(()=>{if(busy===operation)busy=null});
   }
-  return {escape,dispose:()=>clearTimeout(timer)};
+  function dispose(){
+    disposed=true;
+    clearTimeout(timer);
+    confirming?.cancelled?.();
+    confirming=null;
+  }
+  return {escape,navigate,dispose,focusSearch,position:currentPosition};
 }

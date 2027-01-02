@@ -107,20 +107,29 @@ export function mountWorkflowEditor(host,{draft,skills,preview}){
     detail.innerHTML=`
       <div class="wf-actions"><strong>${replace?'更换第 '+(current+1)+' 步的技能':'选择第 '+(steps.length+1)+' 步的技能'}</strong>
         ${steps.length?'<button type="button" class="wf-return">返回步骤</button>':''}</div>
-      <input type="search" aria-label="搜索技能" placeholder="搜索技能名称、分类或简介" autocomplete="off">
+      <input type="search" aria-label="搜索技能" aria-describedby="wf-matches" aria-keyshortcuts="Meta+f Control+f"
+        placeholder="搜索技能名称、分类或简介" autocomplete="off">
       <div class="wf-filters"></div>
+      <small id="wf-matches" role="status"></small>
       <div class="wf-results"></div>`;
     const search=find('[type=search]'),results=find('.wf-results');
     function filter(){
       const words=normalize(search.value.trim()).split(/\s+/);
+      let count=0,available=0;
       results.innerHTML=choices.map(({skill:s,index},i)=>{
         if(!categories.matches(s)||!words.every(word=>index.includes(word)))return '';
         const reason=s.reason||(used.has(s.id)?'已添加':'');
+        count++;
+        if(!reason)available++;
         return `<button type="button" data-wf-pick="${i}" ${reason?'disabled':''}>
           <div class="wf-match"><b>${esc(label(s))}</b><span class="wf-skill-category" title="${esc(s.category)}">${esc(categories.label(s))}</span></div>
           <small title="${esc(s.description)}">${esc(reason||[label(s)!==s.name?s.name:'',s.description].filter(Boolean).join(' · ')||s.name)}</small>
         </button>`;
-      }).join('')||'<div class="wf-empty">没有匹配的技能</div>';
+      }).join('');
+      find('#wf-matches').textContent=!choices.length?'当前仓库还没有技能，请返回技能库导入或扫描。':
+        !count?'没有匹配的技能。请更换分类或关键词。':
+        !available?'当前结果中没有可选技能，请更换分类或关键词。':
+        available+' 项可选 · 回车选择首个可用技能';
       results.scrollTop=0;
     }
     categories.mount(find('.wf-filters'),filter);
@@ -149,14 +158,17 @@ export function mountWorkflowEditor(host,{draft,skills,preview}){
     const back=find('.wf-return');
     if(back)back.onclick=()=>{editStep();order.children[current].focus()};
     filter();
-    if(steps.length||name.value)search.focus();
+    if(steps.length||name.value){
+      search.focus({preventScroll:true});
+      detail.scrollIntoView({block:'nearest'});
+    }
   }
 
   function editing(edit){
     find('.wf-meta').hidden=add.hidden=find('.wf-panels').hidden=!edit;
     manual.hidden=edit;
     show.lastChild.textContent=edit?'预览手册':'返回编辑';
-    if(edit)renderOrder();
+    if(edit){renderOrder();show.focus()}
   }
   show.onclick=async()=>{
     if(!manual.hidden){editing(true);return}
@@ -177,7 +189,19 @@ export function mountWorkflowEditor(host,{draft,skills,preview}){
     }finally{show.disabled=false}
   };
   host.addEventListener('keydown',e=>{
-    if(e.key!=='Escape'||e.isComposing)return;
+    if(e.isComposing||e.keyCode===229||e.metaKey||e.altKey||e.ctrlKey)return;
+    const row=e.target.closest('[data-wf-index],[data-wf-pick]');
+    if(row){
+      const buttons=[...row.parentNode.querySelectorAll('button:enabled')];
+      const i=buttons.indexOf(row);
+      const moves={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:buttons.length-1};
+      if(Object.hasOwn(moves,e.key)){
+        e.preventDefault();
+        if(i===0&&e.key==='ArrowUp'&&row.hasAttribute('data-wf-pick'))find('[type=search]').focus();
+        else buttons[moves[e.key]]?.focus();
+      }
+    }
+    if(e.key!=='Escape')return;
     const search=find('[type=search]');
     if(!manual.hidden)editing(true);
     else if(search?.value){search.value='';search.oninput();search.focus()}
@@ -192,7 +216,10 @@ export function mountWorkflowEditor(host,{draft,skills,preview}){
     editStep();
     order.children[current].focus({preventScroll:true});
   };
-  add.onclick=()=>pick(false);
+  add.onclick=()=>{
+    if(!steps.length)find('[type=search]').focus();
+    else pick(false);
+  };
   host.oninput=()=>{error.hidden=true};
   host.onclick=e=>{e.stopPropagation();if(!show.contains(e.target))error.hidden=true};
   editStep();

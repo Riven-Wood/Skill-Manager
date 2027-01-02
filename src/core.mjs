@@ -24,9 +24,11 @@ import {exists,identity,statIdentity,within,metadataLimit,readFlags,metadata,rea
 export {digest};
 
 const id=()=>crypto.randomUUID();
-function verifyParent(entry) {
+function verifyParent(entry,verifiedParents) {
   const parent = path.dirname(entry);
+  if (verifiedParents?.has(parent)) return;
   if (fs.realpathSync(parent) !== parent) throw Error('共享入口的父目录已变化：' + parent);
+  verifiedParents?.add(parent);
 }
 
 export class EditConflict extends Error {
@@ -76,10 +78,11 @@ export class Manager {
   // Serialize synchronously. Call snapshot() to retain a view across a write.
   publicState(){
     const {plugins,pluginCategories,legacyPluginIds,enrollments,healthResolutions,skillIndexes,domainEntries,retiredDomainEntries,organizations,...state}=this.state;
+    const verifiedParents=new Set();
     return {...state,root:this.root,
       organizations:organizations.map(({id,repoId,label,time,undone})=>({id,repoId,label,time,undone})),
       referenceIssues:state.refs.flatMap(r=>{
-        try{this.checkRef(r);return []}
+        try{this.checkRef(r,verifiedParents);return []}
         catch(e){return [{path:r.path,agentId:r.agentId,error:e.message}]}
       })};
   }
@@ -178,7 +181,11 @@ export class Manager {
   rename(from,to){if(within(this.root,from))this.safe(from);this.safe(to);if(exists(to))throw Error(`目标目录冲突：${to}`);this.mkdir(path.dirname(to));this.record({type:'rename',from,to,identity:identity(from)});fs.renameSync(from,to)}
   link(p,target){if(exists(p))throw Error(`引用路径冲突：${p}`);this.mkdir(path.dirname(p));this.record({type:'link',p,target});fs.symlinkSync(target,p,'dir')}
   unlink(p,target){this.checkRef({path:p,target});this.record({type:'unlink',p,target});fs.unlinkSync(p)}
-  checkRef(r){verifyParent(r.path);if(!fs.lstatSync(r.path,{throwIfNoEntry:false})?.isSymbolicLink()||fs.readlinkSync(r.path)!==r.target)throw Error(`引用已被外部接管或替换：${r.path}`)}
+  checkRef(r,verifiedParents){
+    verifyParent(r.path,verifiedParents);
+    if(!fs.lstatSync(r.path,{throwIfNoEntry:false})?.isSymbolicLink()||fs.readlinkSync(r.path)!==r.target)
+      throw Error(`引用已被外部接管或替换：${r.path}`);
+  }
   inspectReferenceRepair(r){
     verifyParent(r.path);
     const s=this.skill(r.skillId);if(s.path!==r.target)throw Error('库内位置已变化，请先恢复目录');

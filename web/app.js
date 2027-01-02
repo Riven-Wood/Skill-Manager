@@ -5,14 +5,15 @@ import {copySkills} from './copy.mjs';
 import {createSettings} from './settings.mjs';
 import {categoryTargets} from '/menu-order.mjs';
 import {mountCategoryPicker} from '/category-picker.mjs';
-import {repoPicker,associationChoices,associationImpact,bindingImpact,connectionOptions} from '/repositories.mjs';
+import {firstConnection,repoPicker,associationChoices,associationImpact,bindingImpact,connectionOptions} from '/repositories.mjs';
 import {createLibrary} from '/library.mjs';
 import {menuMarkup,setupMenuDrag,updateMenuSelection} from '/menu.js';
 import {setupSidebarActions} from '/sidebar-actions.mjs';
 const $=s=>document.querySelector(s),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const quick=new URLSearchParams(location.search).get('mode')==='quick';if(quick)document.body.classList.add('quick');
 let token,state,repoId='default',agentId='',category='all',page='skills',selected=null,query='',dialogAction,toastTimer,settingsTab='agents',undoId=null,nativePrefs='',searchScope='library',quickHome=quick,showCategories=false,selectionAnchor=null;
-const checked=createSelection(),expanded=new Set(['skills']);let renderPending=false,busy=false;
+const expanded=new Set(['skills']);
+let checked=createSelection(),renderPending=false,busy=false;
 const hasNative = () => !!window.webkit?.messageHandlers?.native;
 const native=(action,value='')=>window.webkit?.messageHandlers?.native?.postMessage({action,value});
 const title=s=>s.displayName?.trim()||s.name;
@@ -25,8 +26,10 @@ function currentLibrary() {
   return library;
 }
 const categoryName = id => currentLibrary().categoryName(id);
-const personalTab=()=>!quick&&['favorites','recent'].includes(category);
-const skills = () => currentLibrary().results({query,category,searchScope:personalTab()?'category':searchScope,home:quick&&quickHome});
+let listOrder='default',searchOrigin=null;
+const personalTab=()=>['favorites','recent'].includes(category);
+const canSort=()=>!quick&&!['recent','inactive','trash'].includes(category)&&!activeSuite();
+const skills = () => currentLibrary().results({query,category,searchScope,home:quick&&quickHome,order:canSort()?listOrder:'default'});
 const skillById = id => currentLibrary().byId.get(id);
 const activeSuite=()=>currentLibrary().suites.get(category);
 const canCheck=s=>!currentLibrary().isInactive(s)||category==='inactive'&&!s.readOnly;
@@ -61,7 +64,7 @@ function duplicateLabel(s) {
     titleCounts.set(list,counts);
   }
   const path = (view.combined?state.repos.find(r=>r.id===s.repoId)?.name+' / ':'')+categoryName(s.categoryId);
-  return counts.get(s.repoId + '\0' + title(s))>1 ? path+' · '+(s.slug||s.id.slice(0,8)) : path;
+  return counts.get(s.repoId + '\0' + title(s))>1 ? (s.slug||s.id.slice(0,8))+' · '+path : path;
 }
 let selectedOwner='';
 function settingsOwner(){
@@ -115,7 +118,7 @@ function binButtons(trashed,s=null,compact=false){
     `<button type="button" class="destructive${compact?' icon-button subtle':''}" data-bin="${trashed?'purgeSkills':'trashSkills'}"${single} title="${name}" aria-label="${name}" aria-haspopup="dialog">${icon('trash')}${compact?'':label}</button>`;
 }
 const categoryIcons=new Map([
-  ['法律','law'],['办公文档','skill'],['软件开发','code'],['教育与学习','book'],
+  ['法律','law'],['法律实务','law'],['办公文档','skill'],['软件开发','code'],['教育与学习','book'],
   ['内容创作','art'],['网络检索与采集','network'],['学术研究','book']
 ]);
 function skillGlyph(s){
@@ -125,7 +128,7 @@ function skillGlyph(s){
 }
 function markedText(value,ranges,excerpt=false){
   if(!ranges?.length)return esc(value);
-  let cursor=excerpt?ranges[0][0]:0;
+  let cursor=excerpt&&ranges[0][0]>3?ranges[0][0]:0;
   let html=cursor?'<span class="match-prefix"><bdi>'+esc(value.slice(0,cursor))+'</bdi></span>':'';
   for(const [start,end] of ranges){
     if(end<=cursor)continue;
@@ -172,31 +175,30 @@ const pageSize = 60;
 let resultLimit = pageSize, previousListContext = '',highlighted=null;
 const skillControl=id=>$('[data-skill="'+CSS.escape(id)+'"]');
 function updateListContext() {
-  const key = JSON.stringify([repoId,agentId,category,query,searchScope,page,settingsTab,quickHome]);
+  const key = JSON.stringify([repoId,agentId,category,query,searchScope,listOrder,page,settingsTab,quickHome]);
   if (key === previousListContext) return false;
   previousListContext = key;highlighted=null;
   resultLimit = pageSize;
   return true;
 }
 const reviewable=s=>!s.readOnly&&!['missing','disabled','pending'].includes(s.codexStatus)&&!s.scanError;
-function selectionTools(list,choices,regular,trash,custom){
-  const all=choices.length?`<label class="select-all" title="选择当前结果中全部可管理的仓库技能"><input type="checkbox" id="select-all" ${choices.every(s=>checked.has(s.id))?'checked':''} aria-label="全选当前可管理的技能">全选</label>`:'';
-  if(!checked.size)return all+
-    (regular&&!personalTab()&&!activeSuite()&&!query.trim()&&repoId!=='unified'?`<button data-do="new-category" data-parent-id="${custom?esc(category):''}" aria-haspopup="dialog">${icon('plus')}新建分类</button>`:'');
+function selectionTools(){
+  if(!checked.size||quick)return '';
+  const list=skills(),regular=!['inactive','trash'].includes(category),trash=category==='trash';
   const ids=[...checked],{outside}=selectionSummary(ids,list);
   const readonly=ids.filter(id=>skillById(id)?.readOnly).length;
   const expired=ids.filter(id=>selectionProblem(skillById(id),currentLibrary(),category,regular?'copy':'delete')).length;
   const cross=new Set(ids.map(id=>skillById(id)?.repoId)).size>1;
-  return all+`<button data-do="selected" aria-haspopup="dialog">已选 ${ids.length} 项 · 筛选外 ${outside}</button>
-    ${regular?`<button class="primary" data-do="batch-copy">${icon('copy')}复制调用</button>
-      <button data-do="batch-move" aria-haspopup="dialog">移动到…</button>
-      <details class="batch-more"><summary>更多</summary><div>
+  return `<button data-do="selected" aria-haspopup="dialog" title="查看和调整已选技能">已选 ${ids.length} 项${outside?` · 筛选外 ${outside}`:''}${icon('step-next')}</button>
+    ${regular?`<button class="primary" data-do="batch-copy" title="复制所选技能的调用指令">${icon('copy')}批量复制</button>
+      <button data-do="batch-move" aria-haspopup="dialog" aria-label="批量移动" title="批量移动">${icon('folder')}<span>移动到…</span></button>
+      <details class="batch-more"><summary aria-label="更多批量操作" title="更多批量操作">${icon('more')}</summary><div>
         ${!quick&&repoId!=='unified'?'<button data-do="create-workflow" aria-haspopup="dialog">创建工作流</button>':''}
         <button data-do="checks" aria-haspopup="dialog">体检已选技能</button>
         <button data-do="batch-unlock" aria-haspopup="dialog">恢复自动分类</button>
         ${binButtons(false)}
       </div></details>`:binButtons(trash)}
-    <button class="subtle" data-do="clear-selection">取消选择</button>
+    <button class="subtle" data-do="clear-selection" title="取消选择" aria-label="取消选择">${icon('close')}</button>
     ${readonly||expired||cross&&regular?`<button class="selection-warning subtle" data-do="selected">${[expired&&expired+' 项状态已变化',readonly&&readonly+' 项只读',cross&&regular&&'跨仓库不能移动或审查'].filter(Boolean).join(' · ')}，查看并调整</button>`:''}`;
 }
 function syncChecks(){
@@ -212,19 +214,20 @@ function syncChecks(){
   }
 }
 function updateChecks(){
-  const tools=$('.page-title .list-tools');
+  const tools=$('.batch-tools');
   if(!tools?.closest){render();return}
-  const list=skills(),regular=!['inactive','trash'].includes(category);
   const focus=document.activeElement;
-  tools.innerHTML=selectionTools(list,selectable(list),regular,category==='trash',regular&&!['all','none','favorites','recent'].includes(category));
+  tools.innerHTML=selectionTools();
   syncChecks();
-  if(focus.id==='select-all')$('#select-all')?.focus({preventScroll:true});
+  if(!focus.isConnected)($('#select-all')||$('#search'))?.focus({preventScroll:true});
+  const note=$('.outside-note');
+  if(note&&!checked.size)note.remove();
   if(focus.closest('.skill-row'))revealRow(focus);
 }
 function revealRow(control){
   if(!control)return;
   const rect=control.closest('.skill-row').getBoundingClientRect(),content=$('.content');
-  const bounds=content.getBoundingClientRect(),top=quick?bounds.top:$('#skill-results .page-title').getBoundingClientRect().bottom;
+  const bounds=content.getBoundingClientRect(),top=quick?$('.quick-tabs').getBoundingClientRect().bottom:$('#skill-results .page-title').getBoundingClientRect().bottom;
   const bottom=bounds.bottom;
   if(rect.top<top)content.scrollTop+=rect.top-top-5;
   else if(rect.bottom>bottom)content.scrollTop+=rect.bottom-bottom+5;
@@ -271,24 +274,41 @@ function resultRows(list,start=0){
 function moreResults(total){
   return total>resultLimit?`<button class="more-results" data-do="more-results">继续显示（剩余 ${total-resultLimit} 个）</button>`:'';
 }
-function skillList(){
+function orderControl(){
+  const choices=[['default',query.trim()?'相关性':'默认顺序'],['name','按名称'],['used','最近调用'],['count','调用次数']];
+  return `<label class="order-by">${icon('sort')}<select id="list-order" aria-label="技能排序" title="只调整显示顺序">
+    ${choices.map(([value,label])=>`<option value="${value}" ${listOrder===value?'selected':''}>${label}</option>`).join('')}
+  </select></label>`;
+}
+function skillList(before=''){
+  return `<main class="content${inTrash()?' settings-content':''}"${inTrash()?' aria-label="回收站"':''}>
+    ${before}
+    <div id="skill-results">${skillResults()}</div>
+  </main>${quick?'':`<div class="list-tools batch-tools" role="group" aria-label="批量操作">${selectionTools()}</div>`}`;
+}
+function skillResults(){
   const list=skills(),searching=!!query.trim(),home=quick&&quickHome&&!searching;
   const inactive=category==='inactive',trash=category==='trash',regular=!inactive&&!trash,choices=!quick?selectable(list):[];
   const heading=searching?'搜索结果':home?'常用技能':categoryTitle();
   const suite=activeSuite();
-  const subtitle=searching?(suite?.label||(regular&&!personalTab()&&searchScope==='library'?'整个技能库':categoryTitle())):
+  const searchIn=currentLibrary().searchCategory(category,searchScope);
+  const subtitle=searching?(searchIn==='all'?'整个技能库':categoryTitle()):
     suite?list.filter(currentLibrary().isInactive).length+' 个未启用':category==='recent'?'按复制调用时间排序':'';
   const custom=regular&&!suite&&!['all','none','favorites','recent'].includes(category);
   const libraryEmpty=!currentLibrary().items.length;
+  const firstLaunch=!quick&&libraryEmpty&&category==='all'&&!searching&&!state.agents.length&&
+    state.repos.length===1&&!state.trash?.length&&!currentLibrary().inactive.length;
   const branch=custom&&state.categories.find(c=>c.id===category);
   const emptyView=()=>{
+    if(firstLaunch)return firstConnection(state);
     let symbol='folder',text='此分类暂无技能',hint='将技能拖到左侧分类，或在技能详情中选择“移动到”。';
     let button=quick?'':'<button data-do="browse-all">查看全部技能</button>';
     if(searching){
       symbol='search';
       text='没有匹配的技能';
-      hint=trash?'这里只搜索当前仓库回收站中的技能。':inactive?'这里只搜索未启用的技能。':suite?'这里只搜索当前套件中的技能。':searchScope==='category'&&category!=='all'?'试试其他关键词，或将搜索范围切换到整个技能库。':'试试名称、简称或用途关键词。';
-      button='';
+      const broader=regular&&!suite&&searchIn!=='all';
+      hint=trash?'这里只搜索当前仓库回收站中的技能。':inactive?'这里只搜索未启用的技能。':suite?'这里只搜索当前套件中的技能。':broader?'当前只搜索“'+categoryTitle()+'”。可以保留关键词，扩大搜索范围。':'试试名称、简称或用途关键词。';
+      button=`<div class="actions">${broader?'<button class="primary" data-do="search-library">搜索整个技能库</button>':''}<button data-do="clear-search">清空搜索</button></div>`;
     }else if(trash){
       button='';symbol='trash';
       text='回收站为空';
@@ -296,15 +316,17 @@ function skillList(){
     }else if(libraryEmpty&&currentLibrary().inactive.length){
       text='暂无已启用的技能';
       hint='扫描后未发现可用技能。';
-      button=quick?'':'<button data-menu-filter="inactive">查看未启用技能</button>';
+      button=quick?'<button data-do="manage">打开管理窗口</button>':'<button data-menu-filter="inactive">查看未启用技能</button>';
     }else if(libraryEmpty){
       symbol='repo';
       text='此仓库暂无技能';
-      hint=quick?'在管理窗口接入 Agent，或切换到其他 Agent。':'接入 Agent 后，即可在这里整理和调用已安装的技能。';
+      const connected=state.agents.some(a=>a.repoId===repoId||repoId==='unified'&&state.unifiedRepoIds.includes(a.repoId));
+      hint=quick?'请在管理窗口检查技能目录，或切换到其他 Agent。':connected?'请核对已接入的技能目录，添加技能后重新扫描。':'接入 Agent 后，即可在这里整理和调用已安装的技能。';
       button=quick?'<button data-do="manage">打开管理窗口</button>':'<button class="primary" data-settings="agents">管理仓库与 Agent</button>';
     }else if(home||category==='favorites'){
       symbol='star';
       text=home?'还没有常用技能':'还没有收藏';
+      button='<button data-do="browse-all">查看全部技能</button>';
       hint=home?'搜索或浏览全部技能，收藏和最近使用的技能会显示在这里。':'点击技能旁的星标，即可将它加入收藏。';
     }else if(category==='recent'){
       symbol='recent';
@@ -316,28 +338,35 @@ function skillList(){
     }else if(quick){
       hint='选择其他分类，或搜索整个技能库。';
     }
-    return `<div class="empty-view">${icon(symbol)}${empty(text,hint)}${button}</div>`;
+    return `<div class="empty-view">${icon(symbol)}${empty(text,hint)}${button}
+      ${checked.size?'<p class="outside-note">已选技能都在筛选范围外，可在下方核对或调整。</p>':''}</div>`;
   };
   const tabs=quick?`<nav class="quick-tabs" aria-label="快捷筛选">
     ${[['home','常用'],['favorites','收藏'],['recent','最近使用'],['all','浏览全部']].map(([id,label])=>{
-      const active=!searching&&(quickHome?'home':category)===id;
+      const active=(searching?searchIn:quickHome?'home':category)===id;
       const action=id==='home'?'data-do="quick-home"':id==='all'?'data-do="browse-all"':`data-menu-filter="${id}"`;
       return `<button ${action} class="${active?'active':''}" aria-current="${active}">${label}</button>`;
     }).join('')}
+    ${searching||custom||category==='none'?`<span class="quick-scope" role="status" title="${esc(subtitle||categoryTitle())}">${esc(subtitle||categoryTitle())} · ${list.length} 项</span>`:''}
+    ${currentLibrary().items.length?`<button data-do="choose-copy" aria-haspopup="dialog" title="搜索并组合多个技能的调用指令">${icon('copy')}多选复制</button>`:''}
   </nav>`:'';
-  return `${tabs}
-    <div class="page-title ${quick&&(!searching&&!custom&&category!=='none'||!list.length)?'sr-only':''}">
+  const header=quick?tabs+`<h1 class="sr-only">${esc(heading)} · ${list.length} 项</h1>`:`
+    <div class="page-title">
+      ${choices.length?`<label class="select-all" title="全选当前结果中可管理的 ${choices.length} 个技能"><input type="checkbox" id="select-all" ${choices.every(s=>checked.has(s.id))?'checked':''} aria-label="全选当前可管理的技能"></label>`:''}
       <div class="heading"><h1 title="${esc(heading)}">${esc(heading)}</h1>
-        <p class="muted" role="status">${list.length} 个技能${subtitle?' · '+esc(subtitle):''}</p>
+        <p class="muted" role="status">${list.length} 项${subtitle?`<span title="${esc(subtitle)}"> · ${esc(subtitle)}</span>`:''}</p>
       </div>
-      ${!quick?`<div class="list-tools">${selectionTools(list,choices,regular,trash,custom)}</div>`:''}
-    </div>
+      ${canSort()?`<div class="order-tools">${libraryEmpty?'':orderControl()}
+        ${!personalTab()&&!query.trim()&&repoId!=='unified'?`<button data-do="new-category" data-parent-id="${custom?esc(category):''}" aria-haspopup="dialog" title="新建分类" aria-label="新建分类">${icon('plus')}<span>新建分类</span></button>`:''}
+      </div>`:''}
+    </div>`;
+  return `${header}
     ${!quick&&repoId==='unified'&&regular?`<div class="unified-scope"><span>${icon('repo')}${esc(state.repos.filter(r=>state.unifiedRepoIds.includes(r.id)).map(r=>r.name).join('、'))}</span>
       <button class="subtle" data-do="unify">调整范围</button></div>`:''}
     ${branch?.scanError?`<p class="notice">${esc(branch.scanError)}</p>`:''}
     ${inactive?'<p class="muted inactive-hint">这里保留已停用或本次未被 Codex 识别的技能记录。扫描不会删除原文件。</p>':''}
     ${trash&&list.length?'<p class="muted inactive-hint">回收站中的技能已停用。移到 macOS 废纸篓后，无法再从这里恢复。</p>':''}
-    <div class="list" role="region" aria-label="${esc(heading)}">${resultRows(list)||emptyView()}</div>
+    <div class="list${searching?' with-query':''}" role="region" aria-label="${esc(heading)}">${resultRows(list)||emptyView()}</div>
     ${moreResults(list.length)}`;
 }
 function sharedHint(s){
@@ -394,23 +423,22 @@ function details(){
  return `<aside class="detail" aria-label="技能详情">
   <div class="detail-top"><span>技能详情</span><button class="subtle" data-do="close-detail" aria-label="关闭详情" title="关闭详情">${icon('close')}</button></div>
   <div class="detail-body">
-   <div class="detail-title"><h2>${esc(title(s))}</h2><button class="icon-button subtle" data-rename="${s.id}" aria-label="重命名 ${esc(title(s))}" title="重命名">${icon('edit')}</button></div>
+   <div class="detail-title">${skillGlyph(s)}<h2>${esc(title(s))}</h2><button class="icon-button subtle" data-rename="${s.id}" aria-label="重命名 ${esc(title(s))}" title="重命名">${icon('edit')}</button></div>
    ${s.displayName?`<p class="original-name">原名 ${esc(s.name)}</p>`:''}
    ${suiteLink(s)}${sharedHint(s)}${stateNotice(s)}
+   <section><div class="detail-row"><h3>用途说明</h3><button class="detail-link" data-do="edit">编辑正文</button></div>
+    <p class="detail-text">${esc(s.description||'暂无说明')}</p></section>
    <section class="detail-category">
-    <div class="detail-row"><h3>分类</h3><span class="chip${s.manual?' manual':''}">${s.manual?'已固定分类':'自动管理'}</span></div>
-    <p>${esc(categoryName(s.categoryId))}</p>
-    ${s.manual?'<button class="detail-link" data-do="unlock">恢复自动分类</button>':''}
+    <div class="detail-row"><h3>分类</h3>${s.manual?'<button class="detail-link" data-do="unlock">恢复自动分类</button>':''}</div>
+    <p>${icon('folder')}<span>${esc(categoryName(s.categoryId))}</span><span class="chip${s.manual?' manual':''}">${s.manual?'已固定':'自动管理'}</span></p>
    </section>
    <section><div class="detail-row"><h3>备注</h3><button class="detail-link" data-note="${s.id}">${s.note?'编辑备注':'添加备注'}</button></div>
     ${s.note?`<p class="detail-text">${esc(s.note)}</p>`:''}</section>
-   <section><div class="detail-row"><h3>用途说明</h3><button class="detail-link" data-do="edit">编辑正文</button></div>
-    <p class="detail-text">${esc(s.description||'暂无说明')}</p></section>
-   <button class="detail-link" data-do="history" aria-haspopup="dialog">${icon('recent')}版本历史</button>
    <details class="file-info"${activeSuite()?' open':''}><summary>文件与来源</summary>
     <label>原名称</label><p>${esc(s.name)}</p><label>文件位置</label><p class="mono">${esc(s.path)}</p><label>已管理引用</label>
     ${state.refs.filter(r=>r.skillId===s.id).map(r=>`<p class="mono">${esc(r.path)}</p>`).join('')||'<p>仓库内技能</p>'}
     ${s.metadataNotice?`<p class="notice">${esc(s.metadataNotice)}</p>`:''}<button data-do="reveal">在访达中显示 ↗</button></details>
+   <button class="detail-link" data-do="history" aria-haspopup="dialog">${icon('recent')}版本历史</button>
   </div>
   <div class="detail-footer managed-footer"><button class="primary" ${pending(s)||s.scanError?'disabled':''} data-do="copy"  title="复制后粘贴到 Agent 输入框">${icon('copy')}复制调用</button><button data-do="move">${icon('folder')}移动到…</button>${binButtons(false,s,true)}</div>
  </aside>`;
@@ -431,16 +459,14 @@ function referenceGroups(){
 function inTrash(){return page==='settings'&&settingsTab==='trash'}
 function trashContent(){
   return `<div class="workspace-body settings-trash">
-    <main class="content settings-content" aria-label="回收站">
+    ${skillList(`
       <label class="search-wrap">${icon('search')}
         <input id="search" class="search" placeholder="搜索回收站" aria-label="搜索回收站" autocomplete="off" value="${esc(query)}">
         <button type="button" class="subtle" data-do="clear-search" aria-label="清空搜索" ${query?'':'hidden'}>${icon('close')}</button>
-      </label>
-      <div id="skill-results">${skillList()}</div>
-    </main>${details()}</div>`;
+      </label>`)}${details()}</div>`;
 }
 function settingsView(){
-  return createSettings({state,repoId,trashContent,settingsTab,settingsOwner,icon,title,esc,empty,changeBanner,classificationStatus,
+  return createSettings({state,repoId,trashContent,settingsTab,settingsOwner,returnPage:returnPath.at(-1)?.page,icon,title,esc,empty,changeBanner,classificationStatus,
     backgroundAgent,scanButton,referenceGroups});
 }
 function toggleBranch(key){
@@ -449,7 +475,10 @@ function toggleBranch(key){
 }
 function selectMenu(filter,id=null,kind=null){
   if(filter==='trash'&&!quick){showSettingsTab('trash');selected=id;if(id)render();return}
+  if(quick)copyRequest=null;
+  searchOrigin=null;returnPath.length=0;
   page='skills';query='';quickHome=filter==='home';category=quickHome?'all':filter;
+  if(quick)searchScope=category==='all'?'library':'category';
   selected=kind==='skill'?id:null;
   if(activeSuite())expanded.add('suites');
   checked.switchTo(category);selectionAnchor=null;
@@ -543,7 +572,10 @@ function reconcileChildren(previous,next){
 function patchRegion(previous,next){
   if(previous.isEqualNode(next))return;
   if(previous.matches('.workspace,.workspace-body,.workspace-body > main,#skill-results,.list')){
-    if(previous.matches('.list'))previous.setAttribute('aria-label',next.getAttribute('aria-label'));
+    if(previous.matches('.list')){
+      previous.className=next.className;
+      previous.setAttribute('aria-label',next.getAttribute('aria-label'));
+    }
     reconcileChildren(previous,next);return;
   }
   const compatible=previous.childNodes.length===next.childNodes.length&&
@@ -572,13 +604,10 @@ function rowFocus(){
   if(!row)return;
   const controls=['check','favorite','skill','copy-skill','skill-menu','bin'];
   const key=controls.find(attr=>active.hasAttribute('data-'+attr));
-  const index=[...row.parentElement.querySelectorAll('.skill-row')].indexOf(row);
   const id=row.querySelector('[data-skill]').dataset.skill;
   return ()=>{
-    const byId=skillControl(id)?.closest('.skill-row');
-    const rows=document.querySelectorAll('.skill-row');
-    const target=byId||rows[Math.min(index,rows.length-1)];
-    const control=target?.querySelector('[data-'+key+']')||target?.querySelector('[data-skill]');
+    const target=skillControl(id)?.closest('.skill-row');
+    const control=target?.querySelector('[data-'+key+']:enabled')||target?.querySelector('[data-skill]');
     (control||$('#search'))?.focus({preventScroll:true});
     if(control)revealRow(control);
   };
@@ -588,27 +617,45 @@ function viewTabs(){
   if(quick)return '';
   const active=['workflows','review'].includes(page)?page:personalTab()?category:'library';
   return `<nav class="view-tabs" aria-label="主视图">
-    ${[['library','grid','技能库'],['favorites','star','收藏'],['recent','recent','最近使用'],['workflows','network','工作流'],['review','review','技能审查']].map(([id,glyph,name])=>
+    ${[['library','grid','技能库'],['favorites','star','收藏'],['recent','recent','最近使用'],['workflows','workflow','工作流'],['review','review','技能审查']].map(([id,glyph,name])=>
       `<button type="button" ${id==='review'?'data-do="review"':id==='workflows'?'data-do="workflows"':id==='library'?'data-do="library"':'data-menu-filter="'+id+'"'} aria-current="${id===active}">${icon(glyph)}${name}</button>`).join('')}
   </nav>`;
 }
-function confirmWorkflowClose(){
-  if(!workflowPage)return true;
-  return new Promise(resolve=>workflowPage.navigate(()=>resolve(true),()=>resolve(false)));
+function activePage(){
+  return page==='workflows'?workflowPage:page==='review'?reviewPage:null;
+}
+function confirmPageClose(){
+  const current=activePage();
+  if(!current)return true;
+  const overlay=$('dialog[open]:not(.health-check)');
+  if(overlay){
+    if(overlay.id==='dialog'&&!busy)showFormError(Error('请先完成或取消当前操作，再关闭窗口。'));
+    return false;
+  }
+  $('.health-check[open]')?.close();
+  return new Promise(resolve=>current.navigate(()=>resolve(true),()=>resolve(false),()=>{
+    returnToPrevious(true);
+    resolve(true);
+  }));
 }
 function showWorkflowPage(seed=null){
   if(seed?.length>50)throw Error('每个工作流最多包含 50 步，请减少勾选的技能。');
-  page='workflows';selected=null;workflowSeed=seed;workflowPage=null;
+  enterPage('workflows');
+  selected=null;workflowSeed=seed;workflowPage=null;
   render();
 }
-function drawWorkflows(){
-  const side=$('.library-menus')?.scrollTop||0;
-  if(workflowPage&&!workflowPage.isList()&&$('.workflow-page')){
-    const template=document.createElement('template');
-    template.innerHTML=sidebar();
-    patchRegion($('.sidebar'),template.content.firstElementChild);
+function updateSidebar(){
+  const template=document.createElement('template');
+  template.innerHTML=sidebar();
+  patchRegion($('.sidebar'),template.content.firstElementChild);
+}
+function drawWorkflows(saved){
+  const side=saved?.sideScroll??$('.library-menus')?.scrollTop??0;
+  if(workflowPage?.repoId===repoId&&$('.workflow-page')){
+    updateSidebar();
+    workflowPage.update();
   }else{
-    const top=$('.flow-body')?.scrollTop||0;
+    workflowPage=null;
     updateApp(`<div class="shell">${sidebar()}<div class="workspace">${viewTabs()}<main class="workflow-page"></main></div></div>`,false);
     const host=$('.workflow-page');
     if(repoId==='unified'){
@@ -616,10 +663,9 @@ function drawWorkflows(){
         ${state.repos.filter(r=>state.unifiedRepoIds.includes(r.id)).map(r=>`<button data-workflow-repo="${esc(r.id)}">${icon('repo')}${esc(r.name)}</button>`).join('')}</section>`;
     }else{
       mountPage(host,'workflows','工作流',({openWorkflows})=>{
-        workflowPage=openWorkflows({host,repoId,seed:workflowSeed,view:currentLibrary,action,refresh,copy,reveal,native:hasNative(),esc,icon,
-          onExit:()=>selectMenu('all')});
-        window.requestEditorClose=confirmWorkflowClose;
-        if(!workflowSeed&&$('.flow-body'))$('.flow-body').scrollTop=top;
+        workflowPage=openWorkflows({host,repoId,seed:workflowSeed,position:saved?.workflow,view:currentLibrary,action,refresh,copy,reveal,native:hasNative(),esc,icon,
+          onExit:returnToPrevious});
+        window.requestEditorClose=confirmPageClose;
         workflowSeed=null;
       });
     }
@@ -630,17 +676,24 @@ function render({searchOnly=false,append=false,returnPosition=null,patch=false}=
  const deferred=renderPending;
  if(searchComposing||sidebarActions?.active||document.body.classList.contains('menu-dragging')||document.body.classList.contains('menu-saving')){renderPending=true;return}renderPending=false;
  const contextChanged=updateListContext();
- if(returnPosition)resultLimit=returnPosition.resultLimit;
+ if(returnPosition){
+   resultLimit=returnPosition.resultLimit;
+   highlighted=returnPosition.highlighted;
+ }
  if(append&&!deferred&&!contextChanged){
    const list=skills();
    $('#skill-results .list').insertAdjacentHTML('beforeend',resultRows(list,resultLimit-pageSize));
    $('#skill-results .more-results').outerHTML=moreResults(list.length);
    return;
  }
+ const showEnterHint=!quick&&page==='skills'&&!!query.trim()&&skills().length>0;
  if (searchOnly && !deferred && $('#skill-results')) {
    const results=$('#skill-results'),next=results.cloneNode(false);
-   next.innerHTML=skillList();
+   next.innerHTML=skillResults();
    patchRegion(results,next);
+   if(!quick)$('.batch-tools').innerHTML=selectionTools();
+   if(quick)updateTarget();
+   else if(!inTrash())$('.enter-hint').hidden=!showEnterHint;
    syncChecks();
    $('.content').scrollTop=0;
    $('.search-wrap [data-do="clear-search"]').hidden=!query;
@@ -657,10 +710,10 @@ function render({searchOnly=false,append=false,returnPosition=null,patch=false}=
  const contentScroll=returnPosition?.scroll??(contextChanged?0:$('.content')?.scrollTop||0);
  document.body.dataset.theme=state.preferences?.theme||'system';document.body.dataset.textSize=state.preferences?.textSize||'default';document.body.dataset.density=state.preferences?.density||'compact';
  if(page!=='review'&&reviewPage){reviewPage.dispose();reviewPage=null}
- if(page==='workflows'){drawWorkflows();return}
- workflowPage=null;
- if(window.requestEditorClose===confirmWorkflowClose)delete window.requestEditorClose;
- if(page==='review'){drawReview();return}
+ if(page!=='workflows'){workflowPage=null;workflowSeed=null}
+ if(!activePage()&&window.requestEditorClose===confirmPageClose)delete window.requestEditorClose;
+ if(page==='workflows'){drawWorkflows(returnPosition);return}
+ if(page==='review'){drawReview(returnPosition);return}
  if(page==='settings'){
    const focus=document.activeElement;
    const searchPosition=focus?.id==='search'?[focus.selectionStart,focus.selectionEnd]:null;
@@ -676,7 +729,7 @@ function render({searchOnly=false,append=false,returnPosition=null,patch=false}=
  const sideScroll=returnPosition?.sideScroll??$('.library-menus')?.scrollTop??0;
  const focusSearch=document.activeElement?.id==='search',cursor=$('#search')?.selectionStart,end=$('#search')?.selectionEnd;
  const restoreFocus=!contextChanged&&rowFocus();
- const status=classificationStatus(),scoped=!personalTab()&&!activeSuite()&&!['all','inactive','trash'].includes(category);
+ const status=quick?null:classificationStatus(),scoped=!personalTab()&&!activeSuite()&&!['all','inactive','trash'].includes(category);
  const owners=repoId==='unified'?state.unifiedRepoIds:[repoId],groups=referenceGroups();
  const issues=(state.importIssues||[]).filter(i=>!i.repoId||owners.includes(i.repoId)).length+
    owners.reduce((count,id)=>count+(groups.get(id)?.length||0),0);
@@ -689,30 +742,29 @@ function render({searchOnly=false,append=false,returnPosition=null,patch=false}=
       <div class="search-wrap">
         ${icon('search')}
         <input id="search" class="search" placeholder="${personalTab()?'搜索'+categoryTitle():activeSuite()?'搜索当前套件':category==='trash'?'搜索回收站':category==='inactive'?'搜索未启用的技能':'搜索技能名称、用途或简称'}"  aria-label="搜索技能" aria-keyshortcuts="Meta+f Control+f" autocomplete="off" spellcheck="false" value="${esc(query)}">
-        ${!quick&&!scoped?'<kbd aria-hidden="true">⌘ F</kbd>':''}
+        ${!quick?`<kbd aria-hidden="true">⌘ F</kbd><span class="enter-hint" ${showEnterHint?'':'hidden'}><kbd>↵</kbd> 详情</span>`:''}
         <button class="subtle" data-do="clear-search" aria-label="清空搜索" ${query?'':'hidden'}>${icon('close')}</button>
-        ${!quick&&scoped?`<select id="search-scope" aria-label="搜索范围">
+        ${scoped?`<select id="search-scope" aria-label="搜索范围">
           <option value="library" ${searchScope==='library'?'selected':''}>整个技能库</option>
           <option value="category" ${searchScope==='category'?'selected':''}>当前分类</option>
         </select>`:''}
       </div>
-      ${quick&&!['inactive','trash'].includes(category)&&currentLibrary().items.length?`<button data-do="choose-copy" aria-haspopup="dialog" title="搜索并组合多个技能的调用指令">${icon('copy')}多选复制</button>`:''}
-      ${quick?`<select id="agent" aria-label="当前 Agent"><option value="">选择 Agent</option>${state.agents.map(a=>`<option value="${a.id}" ${a.id===agentId?'selected':''}>${esc(a.name)}</option>`).join('')}</select>`:
+      ${quick?`<label class="agent-control">Agent <select id="agent" aria-label="当前 Agent"><option value="">未指定</option>${state.agents.map(a=>`<option value="${a.id}" ${a.id===agentId?'selected':''}>${esc(a.name)}</option>`).join('')}</select></label>`:
         `<div class="library-tools" role="group" aria-label="技能库工具">
           <button class="subtle" data-do="skill-index" aria-haspopup="dialog" title="根据任务选择领域和技能，复制索引调用指令">${icon('book')}技能索引</button>
           ${scanButton('扫描',true)}
         </div>`}
     </header>
     <div class="workspace-body">
-      <main class="content">
+      ${skillList(`
         ${changeBanner()}${issueBanner()}
         ${!quick&&status.count?`<div class="classification-strip"><span>${esc(status.text)}</span><button class="subtle" data-settings="jobs">查看任务 →</button></div>`:''}
-        <div id="skill-results">${skillList()}</div>
-      </main>
+      `)}
       ${details()}
     </div>
     ${quick?`<footer class="statusbar">
-      <span class="shortcuts"><kbd>↑</kbd><kbd>↓</kbd>选择<kbd>Enter</kbd>复制<span>返回 Agent 粘贴</span></span>
+      <span class="shortcuts"><kbd>↑</kbd><kbd>↓</kbd>选择技能<kbd>↵</kbd><span class="copy-key">复制调用</span><output id="copy-target"></output></span>
+      <span class="quick-owner">${icon('repo')}<span>${currentLibrary().combined?'统一管理':esc(state.repos.find(r=>r.id===repoId)?.name)}</span></span>
       <button class="subtle" data-do="manage">管理仓库 ${icon('external')}</button>
     </footer>`:issues?`<footer class="statusbar">
       <button class="notice subtle" data-settings="history">${issues} 项需要处理 ${icon('external')}</button>
@@ -720,13 +772,35 @@ function render({searchOnly=false,append=false,returnPosition=null,patch=false}=
    </div>
  </div>`,patch&&!contextChanged);
  syncChecks();
+ if(quick)updateTarget();
  if($('.library-menus'))$('.library-menus').scrollTop=sideScroll;if($('.content'))$('.content').scrollTop=contentScroll;
  if(focusSearch){$('#search').focus({preventScroll:true});$('#search').setSelectionRange(cursor,end)}
  if(restoreFocus)restoreFocus();
 }
 
+function updateTarget(){
+  const target=selected&&skillById(selected);
+  const output=$('#copy-target');
+  output.value=target?(target.displayName&&target.name!==title(target)?target.name+' · '+title(target):title(target)):'';
+  output.title=output.value;
+}
+function pointToQuickSkill(id){
+  if(id!==selected)copyRequest=null;
+  const control=skillControl(id);
+  selected=control?id:null;
+  $('.skill-row.selected')?.classList.remove('selected');
+  control?.closest('.skill-row').classList.add('selected');
+  updateTarget();
+  revealRow(control);
+}
+
 async function syncNativePreferences(){if(!hasNative())return;const next=JSON.stringify({shortcut:state.preferences.shortcut,menuBar:state.preferences.menuBar});if(next!==nativePrefs){nativePrefs=next;try{await native('preferences',next)}catch(e){toast('快捷操作设置未生效：'+e.message)}}}
 let stateTag='',refreshing,refreshAgain=false;
+function visibleGroup(){
+  const ids=state?.unifiedRepoIds||[];
+  return repoId==='unified'||agentId&&ids.includes(repoId)?ids:[];
+}
+const sameGroup=(left,right)=>left.length===right.length&&left.every(id=>right.includes(id));
 function refresh(){
   if(refreshing){
     refreshAgain=true;
@@ -748,14 +822,14 @@ async function refreshLibrary(){
 async function readLibrary() {
   const headers = {'x-skillmanager-token':token};
   if (stateTag) headers['If-None-Match'] = stateTag;
-  const response = await fetch('/api/state?view=library',{headers,signal:AbortSignal.timeout(15000)});
+  const response = await fetch(quick?'/api/state?view=quick':'/api/state?view=library',{headers,signal:AbortSignal.timeout(15000)});
   if (response.status === 304 || refreshAgain) return;
   if (response.status === 403) throw Error('连接已失效，请从 App 或 CLI 的 url 命令重新打开技能库。');
   const next = await response.json();
   if (!response.ok) throw Error(next.error);
   if (refreshAgain) return;
   const firstLoad = !state;
-  const oldScope=JSON.stringify([repoId,agentId]);
+  const oldRepo=repoId,oldAgent=agentId,oldGroup=visibleGroup();
   state = next;
   if (quick && firstLoad) resetQuickView(launchBundle);
   if(!quick&&firstLoad&&state.unifiedRepoIds?.length)repoId='unified';
@@ -768,15 +842,14 @@ async function readLibrary() {
       query='';category='all';quickHome=true;selected=null;
     }
   }
-  if (!['all','recent','favorites','none','trash'].includes(category) &&
-      !(category==='inactive'&&(currentLibrary().inactive.length||checked.size)) &&
-      !activeSuite()&&!currentLibrary().menuState.categories.some(c=>c.id===category)) {
-    category='all';selected=null;
+  const changedGroup=!firstLoad&&!sameGroup(oldGroup,visibleGroup());
+  if(oldRepo!==repoId||oldAgent!==agentId||changedGroup){
+    if(changedGroup&&(checked.size||selected||copyRequest))toast('统一管理范围已变化，请重新选择技能。');
+    copyRequest=null;searchOrigin=null;resetSelection();returnPath.length=0;
+    selected=highlighted=null;
+    category=inTrash()?'trash':'all';query='';searchScope='library';listOrder='default';
   }
-  if (selected && !skills().some(s=>s.id===selected)) selected=null;
-  if(highlighted&&!skills().some(s=>s.id===highlighted))highlighted=null;
-  if(oldScope!==JSON.stringify([repoId,agentId]))resetSelection();
-  checked.switchTo(category);
+  validatePosition();
   render({patch:true});
   stateTag = response.headers.get('ETag') || '';
   await syncNativePreferences();
@@ -822,15 +895,21 @@ async function submitDialog(){
 }
 async function saveDialogAction(save,afterSave){
   const form=$('#dialog form');
+  const launch=panelSession;
   const focus=document.activeElement;
   busy=true;
   form.inert=true;
   form.setAttribute('aria-busy','true');
   try{
     await save();
+    if(!form.isConnected||!$('#dialog').open)return;
     closeDialog();
-    await refresh();
-    await afterSave?.();
+    try{await refresh()}
+    catch(error){
+      if(launch===panelSession)toast('操作已完成，技能库更新失败。'+error.message);
+      return;
+    }
+    if(launch===panelSession)await afterSave?.();
   }finally{
     busy=false;
     form.inert=false;
@@ -867,19 +946,51 @@ function modal(title,body,handler,submit='保存',afterSave=null){
 const input=(label,name,value='',type='input')=>`<label for="f-${name}">${label}</label>${type==='input'?`<input id="f-${name}" name="${name}" value="${esc(value)}">`:`<textarea id="f-${name}" name="${name}">${esc(value)}</textarea>`}`;
 function values(){return Object.fromEntries(new FormData($('#dialog form')))}
 async function copy(text){if(hasNative())await native('copy',text);else await navigator.clipboard.writeText(text)}
+let copyRequest=null,panelSession=0;
 async function copyInvocations(items){
-  return copySkills({items,repoId,agentId,state,action,copy});
+  const key=JSON.stringify(items.map(item=>item?.id));
+  if(copyRequest?.key===key)return null;
+  const request={key,state};
+  copyRequest=request;
+  const isCurrent=resolved=>{
+    if(copyRequest!==request)return false;
+    if(resolved&&request.state!==state){
+      const view=currentLibrary();
+      for(const item of resolved){
+        const latest=view.byId.get(item.id);
+        if(!latest||latest.path!==item.path||latest.repoId!==item.repoId||latest.name!==item.name||
+           selectionProblem(latest,view,'all','copy')||state.repos.find(r=>r.id===item.repoId)?.scanError)
+          throw Error('未复制。技能位置或可用状态已变化，请重新选择。');
+      }
+    }
+    return true;
+  };
+  try{
+    const message=await copySkills({items,repoId,agentId,state,action,copy,isCurrent});
+    return isCurrent()?message:null;
+  }catch(error){
+    if(isCurrent())throw error;
+    return null;
+  }finally{
+    if(isCurrent())copyRequest=null;
+  }
 }
 function finishCopy(message){
+  if(!message)return;
   if(quick&&hasNative())return native('hide');
   toast(message+'，返回 Agent 粘贴即可');
 }
 async function useSkills(items){
   const message=await copyInvocations(items);
-  if(!quick||!hasNative())await refresh();
+  if(!message)return;
+  if(!quick||!hasNative()){
+    try{await refresh()}
+    catch(error){toast(message+'，技能库更新失败。'+error.message);return}
+  }
   await finishCopy(message);
 }
 function chooseCopy(){
+  copyRequest=null;
   const picked=new Set(checked);
   let message;
   modal('多选复制',`<div class="copy-picker">
@@ -960,6 +1071,7 @@ function removeProcessed(ids){
   if(!checked.has(selectionAnchor))selectionAnchor=null;
 }
 function selectionPreview(ids,operation,scope=category){
+  const snapshot=state;
   const view=currentLibrary(),{visible,current,outside}=selectionSummary(ids,skills());
   const rows=ids.map(id=>{
     const live=skillById(id),s=live||checked.get(id)||{id,name:id};
@@ -984,10 +1096,10 @@ function selectionPreview(ids,operation,scope=category){
     const targets=active.map(row=>row.s);
     const owners=new Set(targets.map(s=>s.repoId));
     const mixed=owners.size>1;
-    const validGroup=[...owners].every(id=>state.unifiedRepoIds?.includes(id));
+    const validGroup=[...owners].every(id=>snapshot.unifiedRepoIds?.includes(id));
     problem=!active.length?'当前结果没有已选项。':active.some(row=>row.reason)?'部分项目无法处理，请先调整选择。':
       mixed&&(['move','review','unlock','purgeSkills'].includes(operation)||!validGroup)?'请只选择同一仓库的技能。':'';
-    expected=expectedScope(state,targets);
+    expected=expectedScope(snapshot,targets);
     const host=$('#dialog .selection-preview');
     host.innerHTML=`<ul class="bin-list">${active.map(row=>row.html).join('')}</ul>
       ${extra?.(targets,problem)||''}
@@ -1229,8 +1341,34 @@ function togglePicker(show){
   if(show)menu.querySelector('[aria-current=true]')?.scrollIntoView({block:'nearest'});
   $('.repo-switch').setAttribute('aria-expanded',String(show));
 }
+function menuKey(event){
+  if(event.defaultPrevented||event.altKey||event.metaKey||event.ctrlKey)return false;
+  const repository=event.target?.closest?.('.repository-context');
+  const batch=event.target?.closest?.('.batch-more');
+  const {key}=event;
+  if(key==='Escape'){
+    if($('#repo-list:not([hidden])')){togglePicker(false);$('.repo-switch').focus()}
+    else if(batch?.open){batch.open=false;batch.querySelector('summary').focus()}
+    else return false;
+    event.preventDefault();
+    return true;
+  }
+  if(!repository&&!batch||!['ArrowUp','ArrowDown','Home','End'].includes(key))return false;
+  const menu=repository?$('#repo-list'):batch;
+  const open=repository?!menu.hidden:menu.open;
+  if(!open&&!key.startsWith('Arrow'))return false;
+  event.preventDefault();
+  if(repository)togglePicker(true);
+  else batch.open=true;
+  const items=[...menu.querySelectorAll('button:enabled')];
+  const index=items.indexOf(event.target),last=items.length-1;
+  const next=key==='Home'?0:key==='End'?last:key==='ArrowUp'?(index<=0?last:index-1):(index+1)%items.length;
+  items[next]?.focus();
+  return true;
+}
 function browse(id){
   if(repoId===id&&page==='skills')return;
+  copyRequest=null;searchOrigin=null;returnPath.length=0;listOrder='default';
   repoId=id;agentId='';page='skills';category='all';selected=null;
   resetSelection();query='';searchScope='library';
   if(id==='unified'?state.unifiedRepoIds?.length:state.repos.some(r=>r.id===id))render();
@@ -1347,28 +1485,18 @@ function connectForm(p,initial){
   if(initial==='group'&&state.repos.length===1)$('#connect-group input').checked=true;
   updateConnection();
 }
-let reviewPage,reviewSeed,reviewOrigin;
+let reviewPage,reviewSeed;
 function showReview(ids,owner,recordId){
-  if(page!=='review'){
-    reviewOrigin={page,scroll:$('.content')?.scrollTop||0,sideScroll:$('.library-menus')?.scrollTop||0,resultLimit};
-  }
+  enterPage('review');
   reviewSeed={ids,owner,recordId};
   reviewPage?.dispose();
   reviewPage=null;
-  page='review';
   render();
 }
-function exitReview(){
-  page=reviewOrigin?.page||'skills';
-  render({returnPosition:reviewOrigin});
-  $('.view-tabs [data-do=review]')?.focus({preventScroll:true});
-}
-function drawReview(){
-  const side=$('.library-menus')?.scrollTop||0;
+function drawReview(saved){
+  const side=saved?.sideScroll??$('.library-menus')?.scrollTop??0;
   if(reviewPage&&$('.review-page')){
-    const template=document.createElement('template');
-    template.innerHTML=sidebar();
-    patchRegion($('.sidebar'),template.content.firstElementChild);
+    updateSidebar();
     $('.library-menus').scrollTop=side;
     return;
   }
@@ -1378,7 +1506,7 @@ function drawReview(){
   mountPage(host,'review','技能审查',({openReview})=>mountReview(host,openReview));
 }
 function mountReview(host,openReview){
-  const {ids,owner,recordId}=reviewSeed;
+  const {ids,owner,recordId,position}=reviewSeed;
   const selectedItems=ids?.map(id=>skillById(id)||checked.get(id)).filter(Boolean)||[];
   const owners=new Set(selectedItems.map(s=>s.repoId));
   const chosen=owner||(owners.size===1?selectedItems[0].repoId:repoId);
@@ -1403,7 +1531,7 @@ function mountReview(host,openReview){
   const seed=selectedItems.filter(s=>s.repoId===chosen);
   const targets=ids?seed.map(s=>byId.get(s.id)).filter(Boolean):null;
   const visible=new Set(skills().map(s=>s.id));
-  reviewPage=openReview({host,repo,targets,available,visible,recordId,agent:backgroundAgent(chosen),refresh,esc,icon,title,
+  reviewPage=openReview({host,repo,targets,available,visible,recordId,position,agent:backgroundAgent(chosen),refresh,esc,icon,title,
     excluded:ids?seed.length-targets.length+ids.length-selectedItems.length:0,
     chooseRepo:repoId==='unified'?()=>showReview(ids?[]:null,'unified'):null,
     action:(method,args)=>{
@@ -1413,8 +1541,9 @@ function mountReview(host,openReview){
     },
     onReselect:previous=>showReview(previous,chosen),
     onNew:()=>showReview([],chosen),
-    onCreated:removeProcessed,onExit:exitReview,
+    onCreated:removeProcessed,onExit:returnToPrevious,
     manageAgents:()=>showSettingsTab('agents')});
+  window.requestEditorClose=confirmPageClose;
 }
 function chooseAgent(initial=''){
   const profiles=state.profiles.filter(p=>!state.agents.some(a=>a.id===p.id));
@@ -1451,13 +1580,20 @@ function showChecks(openChecks){
         request,action,copy,refresh,toast,correction,onSaved});
     },
     openSkill:(id,remove)=>{
-      if(!skillById(id)){
-        const item=state.skills.find(s=>s.id===id)||state.catalog?.items.find(s=>s.id===id);
-        if(!item)throw Error('技能已不在当前清单，请重新扫描。');
-        browse(item.repoId);
-      }
-      scanDetail(id);
-      if(remove)binForm('trashSkills',[id]);
+      const open=()=>{
+        try{
+          if(!skillById(id)){
+            const item=state.skills.find(s=>s.id===id)||state.catalog?.items.find(s=>s.id===id);
+            if(!item)throw Error('技能已不在当前清单，请重新扫描。');
+            browse(item.repoId);
+          }
+          scanDetail(id);
+          if(remove)binForm('trashSkills',[id]);
+        }catch(error){toast(error.message)}
+      };
+      const current=activePage();
+      if(current)current.navigate(open);
+      else open();
     },
     repair:async owner=>{
       await repairPreview(null,owner);
@@ -1470,10 +1606,11 @@ async function reveal(value){if(hasNative())await native('reveal',value);else{aw
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');
  if(!b||busy||b.closest?.('dialog:not(#dialog),.workflow-page .flow-panel,.workflow-page .wi-panel'))return;
- if(page==='workflows'&&workflowPage){
-   if(b.dataset.do==='workflows')return;
-   if(b.dataset.do==='library'||b.dataset.do==='review'||b.dataset.menuFilter||b.dataset.menuSelect||b.dataset.page||b.dataset.browse){
-     workflowPage.navigate(()=>handleButton(e,b));
+ const current=activePage();
+ if(current){
+   if(b.dataset.do===page)return;
+   if(['library','workflows','review'].includes(b.dataset.do)||b.dataset.menuFilter||b.dataset.menuSelect||b.dataset.page||b.dataset.browse){
+     current.navigate(()=>handleButton(e,b));
      return;
    }
  }
@@ -1483,9 +1620,20 @@ async function handleButton(e,b){
  try{
  if(b.id==='retry-launch'){location.reload();return}
  if(b.id==='retry-connection'){await poll();return}
- if(b.dataset.workflowRepo){repoId=b.dataset.workflowRepo;category='all';query='';agentId='';resetSelection();showWorkflowPage();return}
+ if(b.dataset.workflowRepo){
+   if(repoId!=='unified'||!state.unifiedRepoIds.includes(b.dataset.workflowRepo))throw Error('统一管理范围已变化，请重新选择仓库。');
+   repoId=b.dataset.workflowRepo;
+   category='all';query='';agentId='';selectionAnchor=null;
+   checked=createSelection();listOrder='default';searchOrigin=null;searchScope='library';
+   showWorkflowPage();return;
+ }
  if($('.batch-more')?.open)$('.batch-more').open=false;
- if(b.dataset.do==='repo-picker'){togglePicker($('#repo-list').hidden);return}
+ if(b.dataset.do==='repo-picker'){
+   const show=$('#repo-list').hidden;
+   togglePicker(show);
+   if(show&&e.detail===0)$('#repo-list [aria-current=true]')?.focus();
+   return;
+ }
  if(b.closest?.('#repo-list, #dialog'))b.focus?.({preventScroll:true});
  if(b.dataset.browse){if(b.closest?.('#repo-list'))togglePicker(false);browse(b.dataset.browse);return}
  if(b.dataset.renameRepo){repoNameForm(b.dataset.renameRepo);return}
@@ -1495,7 +1643,7 @@ async function handleButton(e,b){
  if(b.dataset.page){
    if(quick&&b.dataset.page!=='skills'){if(hasNative())await native('manage');else location.href='/';return}
    if(b.dataset.page==='settings')showSettingsTab(settingsTab);
-   else returnToLibrary();
+   else returnToPrevious();
    return;
  }
  if(b.dataset.settings){showSettingsTab(b.dataset.settings);return}
@@ -1513,7 +1661,7 @@ async function handleButton(e,b){
      selectMenu(id);
    }else{
      const item=state.skills.find(x=>x.id===id);
-     if(quick)await useSkills([item]);
+     if(quick){pointToQuickSkill(id);await useSkills([item])}
      else selectMenu(item.categoryId||'none',id,'skill');
    }
    if(!quick)$(`[data-menu-select="${id}"]`)?.focus?.({preventScroll:true});
@@ -1524,7 +1672,7 @@ async function handleButton(e,b){
    sidebarActions.open(b.closest('.menu-row'));return;
  }
  if(b.dataset.skill){
-   if(quick){selected=b.dataset.skill;await useSkills([skillById(selected)])}
+   if(quick){pointToQuickSkill(b.dataset.skill);await useSkills([skillById(b.dataset.skill)])}
    else if((e.metaKey||e.ctrlKey||e.shiftKey)&&canCheck(skillById(b.dataset.skill))){selectRange(b.dataset.skill,e.shiftKey);updateChecks()}
    else showDetail(b.dataset.skill);
    return;
@@ -1546,6 +1694,7 @@ async function handleButton(e,b){
  if(b.dataset.skillMenu){skillMenu(b.dataset.skillMenu);return}
  if(b.dataset.copySkill){
    const item=skillById(b.dataset.copySkill);
+   if(quick)pointToQuickSkill(b.dataset.copySkill);
    await useSkills([item]);
    if(b.isConnected&&b.closest('#dialog[open]'))closeDialog();
    return;
@@ -1607,6 +1756,11 @@ async function handleButton(e,b){
  case 'toggle-categories':showCategories=!showCategories;render();$('#search')?.focus();break;
  case 'browse-all':selectMenu('all');break;
  case 'quick-home':selectMenu('home');break;
+ case 'search-library':
+   searchOrigin={category,searchScope};
+   category='all';searchScope='library';quickHome=false;selectionAnchor=null;
+   selected=quick?skills()[0]?.id??null:null;
+   render();$('#search').focus();break;
  case 'clear-search':$('#search').value='';updateSearch('');$('#search')?.focus();break;
  case 'scan':await scanLibrary();break;
  case 'new-repo':repoNameForm();break;
@@ -1628,7 +1782,7 @@ async function handleButton(e,b){
  case 'close-detail':showDetail(null);break;
  case 'copy':await useSkills([s]);break;
  case 'choose-copy':chooseCopy();break;
- case 'library':selectMenu('all');break;
+ case 'library':returnToPrevious(true);break;
  case 'workflows':
  case 'create-workflow':{
    const seed=b.dataset.do==='create-workflow'?selectedForCopy([...checked]):null;
@@ -1657,8 +1811,15 @@ document.addEventListener('cancel',e=>{
 document.addEventListener('submit',async e=>{if(e.target.closest('#dialog')){e.preventDefault();await submitDialog()}});
 function updateSearch(value) {
   if (query===value && !renderPending) return;
-  const searchOnly=(page==='skills'||inTrash()) && (quick || !selected);
+  if(quick)copyRequest=null;
+  const restore=!value.trim()&&searchOrigin&&!inTrash();
+  const searchOnly=!restore&&(page==='skills'||inTrash()) && (quick || !selected);
   query=value;
+  if(restore){
+    ({category,searchScope}=searchOrigin);
+    searchOrigin=null;
+    validatePosition();
+  }
   if(!inTrash())page='skills';
   selected=quick && value.trim() ? skills()[0]?.id??null : null;
   render({searchOnly});
@@ -1667,12 +1828,24 @@ document.addEventListener('input',event=>{
   if(event.target.id==='search' && !event.isComposing && !searchComposing) updateSearch(event.target.value);
 });
 document.addEventListener('change',async e=>{try{
+ if(e.target.id==='list-order'){
+   listOrder=e.target.value;selectionAnchor=null;
+   render();
+   $('#list-order').focus({preventScroll:true});
+   if(selected)revealRow(skillControl(selected));
+   return;
+ }
  if(e.target.id==='settings-owner'){selectedOwner=e.target.value;render()}
- if(e.target.id==='search-scope'){searchScope=e.target.value;selected=null;render();$('#search')?.focus()}
+ if(e.target.id==='search-scope'){
+   copyRequest=null;
+   searchScope=e.target.value;
+   selected=quick&&query.trim()?skills()[0]?.id??null:null;
+   render();$('#search')?.focus();
+ }
  if(e.target.id==='storage-select'||['member','mode'].includes(e.target.name)){
    if($('#repo-mode'))updateConnection();else updateGroup();
  }
- if(e.target.id==='agent'){resetSelection();agentId=e.target.value;const a=state.agents.find(a=>a.id===agentId);repoId=a?.repoId||state.repos[0].id;selectMenu('home')}
+ if(e.target.id==='agent'){panelSession++;resetSelection();agentId=e.target.value;const a=state.agents.find(a=>a.id===agentId);repoId=a?.repoId||state.repos[0].id;selectMenu('home')}
  if(e.target.dataset.check){
    const s=skillById(e.target.dataset.check);
    if(!s||!canCheck(s)||!skills().includes(s))return;
@@ -1706,18 +1879,18 @@ document.addEventListener('contextmenu',e=>{
 });
 document.addEventListener('keydown',async e=>{try{if($('dialog:not(#dialog)[open]')?.open)return;if($('#dialog').open){if(e.defaultPrevented||e.target?.closest?.('.category-picker'))return;if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229&&document.activeElement?.tagName==='INPUT'&&!['checkbox','radio'].includes(document.activeElement?.type)){e.preventDefault();await submitDialog()}return;}
  if(e.isComposing || searchComposing || e.keyCode===229||sidebarActions?.active)return;
- if(page==='review'){
-   if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();if(reviewPage)reviewPage.escape();else exitReview()}
-   return;
- }
- if(page==='workflows'){
-   if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();if(workflowPage)workflowPage.escape();else selectMenu('all')}
+ if(!quick&&menuKey(e))return;
+ if(page==='review'||page==='workflows'){
+   const current=activePage();
+   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='f'&&current?.focusSearch())e.preventDefault();
+   if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();if(current)current.escape();else returnToPrevious()}
    return;
  }
  if(page==='settings'){
    if(inTrash()&&(e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='f'){e.preventDefault();$('#search')?.select();return}
    if(e.key==='Escape'&&inTrash()&&(selected||query)){e.preventDefault();if(selected)showDetail(null);else updateSearch('');return}
-   if(e.key==='Escape'){e.preventDefault();returnToLibrary()}
+   if(e.key==='Escape'&&inTrash()&&checked.size){e.preventDefault();clearSelection();updateChecks();return}
+   if(e.key==='Escape'){e.preventDefault();returnToPrevious();return}
    else if(e.target?.closest('.settings-tabs')&&['ArrowUp','ArrowDown'].includes(e.key)){
      e.preventDefault();
      const tabs=[...document.querySelectorAll('.settings-tabs button')],index=tabs.indexOf(e.target);
@@ -1725,7 +1898,7 @@ document.addEventListener('keydown',async e=>{try{if($('dialog:not(#dialog)[open
      if(next.dataset.settings)showSettingsTab(next.dataset.settings);
      else next.focus();
    }
-   return;
+   if(!inTrash()||!e.target?.closest?.('#search,.skill-row')||!['Enter','ArrowUp','ArrowDown'].includes(e.key))return;
  }
  if(!quick&&repoId!=='unified'&&!busy){
    const row=e.target?.closest?.('.menu-row[data-menu-id]');
@@ -1736,8 +1909,6 @@ document.addEventListener('keydown',async e=>{try{if($('dialog:not(#dialog)[open
  }
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='f'){e.preventDefault();$('#search')?.select();return}
  if(!quick && e.key==='Escape'){
-   if($('#repo-list')?.hidden===false){togglePicker(false);$('.repo-switch').focus();return}
-   if($('.batch-more[open]')){$('.batch-more').open=false;$('.batch-more summary').focus();return}
    if(selected)showDetail(null);
    else if(query){$('#search').value='';updateSearch('')}
    else if(checked.size){clearSelection();updateChecks()}
@@ -1771,7 +1942,7 @@ document.addEventListener('keydown',async e=>{try{if($('dialog:not(#dialog)[open
    revealRow(control);
    return;
  }
- if(!quick && page==='skills' && e.key==='Enter' && document.activeElement?.id==='search' && (highlighted||query.trim())) {
+ if(!quick && (page==='skills'||inTrash()) && e.key==='Enter' && document.activeElement?.id==='search' && (highlighted||query.trim())) {
    e.preventDefault();
    const target=skills().find(s=>s.id===highlighted)??skills()[0];
    if(target)showDetail(target.id);
@@ -1779,52 +1950,102 @@ document.addEventListener('keydown',async e=>{try{if($('dialog:not(#dialog)[open
  }
  if(!quick&&e.key==='F2'&&currentLibrary().canManage(skillById(selected))&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)){e.preventDefault();renameForm(selected);return}
  if(!quick){if((e.metaKey||e.ctrlKey)&&e.key==='z'&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)&&undoId){e.preventDefault();await action('undoOrganization',[undoId]);await refresh();toast('已撤销')}return}
- if(e.key==='Escape'){if(query){$('#search').value='';updateSearch('')}else await native('hide');return}if(page!=='skills')return;if(!['ArrowDown','ArrowUp','Enter'].includes(e.key)||['SELECT','BUTTON'].includes(document.activeElement?.tagName))return;const list=skills();let i=list.findIndex(s=>s.id===selected);
+ if(e.key==='Escape'){
+   copyRequest=null;
+   if(query){$('#search').value='';updateSearch('')}
+   else await native('hide');
+   return;
+ }
+ if(page!=='skills'||!['ArrowDown','ArrowUp','Enter'].includes(e.key)||['SELECT','BUTTON'].includes(document.activeElement?.tagName))return;
+ const list=skills();let i=list.findIndex(s=>s.id===selected);
  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
    e.preventDefault();
    if (!list.length) return;
    i=Math.max(0,Math.min(list.length-1,i+(e.key==='ArrowDown'?1:-1)));
-   selected=list[i]?.id;
    if(i>=resultLimit)showMore();
-   const control=skillControl(selected);
-   $('.skill-row.selected')?.classList.remove('selected');
-   control.closest('.skill-row').classList.add('selected');
-   revealRow(control);
+   pointToQuickSkill(list[i].id);
  }
  const chosen=list.find(s=>s.id===selected);if(e.key==='Enter' && !e.repeat && chosen){e.preventDefault();await useSkills([chosen])}
 }catch(err){toast(err.message)}});
-let libraryPosition;
+const returnPath=[];
+function enterPage(next){
+  if(page===next)return;
+  if(toastTimer&&!undoId){
+    clearTimeout(toastTimer);
+    toastTimer=null;
+    $('#toast').style.display='none';
+  }
+  const prior=returnPath.findIndex(item=>item.page===next);
+  if(prior>=0)returnPath.splice(prior,1);
+  const focus=document.activeElement;
+  returnPath.push({page,repoId,category,query,searchScope,selected,highlighted,resultLimit,settingsTab,
+    listOrder,searchOrigin,checked,group:repoId==='unified'?[...state.unifiedRepoIds]:null,
+    workflow:workflowPage?.position(),review:reviewPage?.position(),
+    cursor:focus?.id==='search'?[focus.selectionStart,focus.selectionEnd]:null,
+    scroll:$('.content')?.scrollTop||0,sideScroll:$('.library-menus')?.scrollTop||0});
+  page=next;
+}
+function validatePosition(){
+  checked.switchTo(category);
+  if(!['all','recent','favorites','none','trash'].includes(category)&&
+     !(category==='inactive'&&(currentLibrary().inactive.length||checked.size))&&
+     !activeSuite()&&!currentLibrary().menuState.categories.some(c=>c.id===category)){
+    category='all';selected=highlighted=null;
+    checked.switchTo(category);
+  }
+  if(selected&&!skills().some(s=>s.id===selected))selected=null;
+  if(highlighted&&!skills().some(s=>s.id===highlighted))highlighted=null;
+}
 function showSettingsTab(tab){
-  if(page!=='settings')libraryPosition={page,repoId,category,query,searchScope,selected,resultLimit,focusSearch:document.activeElement?.id==='search',
-    scroll:$('.content')?.scrollTop||0,sideScroll:$('.library-menus')?.scrollTop||0};
-  if(tab==='trash'||inTrash()){
-    category=tab==='trash'?'trash':libraryPosition?.category||'all';
-    query=tab==='trash'?'':libraryPosition?.query||'';
+  const wasTrash=inTrash();
+  enterPage('settings');
+  if(tab==='trash'||wasTrash){
+    const origin=returnPath.at(-1);
+    category=tab==='trash'?'trash':origin?.category||'all';
+    query=tab==='trash'?'':origin?.query||'';
     checked.switchTo(category);selectionAnchor=null;
   }
-  page='settings';settingsTab=tab;selected=null;render();
+  settingsTab=tab;selected=null;render();
 }
-function returnToLibrary(){
-  const saved=libraryPosition;
-  if(inTrash()){
-    category=saved?.category||'all';query=saved?.query||'';searchScope=saved?.searchScope||'library';
-    checked.switchTo(category);selectionAnchor=null;selected=null;
+function returnToPrevious(libraryOnly=false){
+  const saved=libraryOnly?returnPath.find(item=>item.page==='skills'):returnPath.pop();
+  if(libraryOnly)returnPath.length=0;
+  if(saved?.group){
+    const ids=state.unifiedRepoIds||[];
+    if(ids.length)repoId='unified';
+    if(!sameGroup(saved.group,ids)){
+      resetSelection();selectMenu('all');toast('统一管理范围已变化，请重新选择技能。');return;
+    }
+    checked=saved.checked;
   }
-  page=saved?.page||'skills';libraryPosition=null;
-  if(saved?.repoId===repoId&&saved.category===category&&saved.query===query&&saved.searchScope===searchScope){
-    if(saved.selected&&skills().some(s=>s.id===saved.selected))selected=saved.selected;
-    render({returnPosition:saved});
-  }else{render()}
-  $(saved?.focusSearch?'#search':'[data-page="settings"]')?.focus({preventScroll:true});
+  if(!saved||saved.repoId!==repoId){selectMenu('all');$('#search')?.focus();return}
+  ({page,category,query,searchScope,listOrder,searchOrigin,selected,highlighted}=saved);
+  if(page==='settings')settingsTab=saved.settingsTab;
+  if(page==='review'&&saved.review){
+    const {repoId:owner,ids,recordId}=saved.review;
+    reviewSeed={owner,ids,recordId,position:saved.review};
+  }
+  selectionAnchor=null;
+  validatePosition();
+  render({returnPosition:{...saved,highlighted}});
+  if(page==='settings'&&!inTrash()){$('.settings-tabs [aria-current=true]')?.focus();return}
+  if(page==='workflows'||page==='review'){$('.view-tabs [aria-current=true]')?.focus();return}
+  const search=$('#search'),row=selected&&skillControl(selected);
+  if(saved.cursor&&search)search.setSelectionRange(...saved.cursor);
+  (saved.cursor?search:row||search)?.focus({preventScroll:true});
+  if(row)revealRow(row);
 }
 window.showSettings=()=>{
   if(!quick&&state&&!$('dialog[open]')){
-    if(workflowPage)workflowPage.navigate(()=>showSettingsTab('appearance'));
+    const current=activePage();
+    if(current)current.navigate(()=>showSettingsTab('appearance'));
     else showSettingsTab('appearance');
   }
 };
 let launchBundle = new URLSearchParams(location.search).get('activeBundle') || '';
 function resetQuickView(bundle) {
+  panelSession++;
+  copyRequest=null;searchOrigin=null;searchScope='library';
   if($('#dialog').open&&$('.copy-picker'))closeDialog();
   const profile = bundle && state.profiles.find(p=>p.bundleId===bundle);
   const agent = state.agents.find(a=>a.id===profile?.id);
@@ -1858,7 +2079,7 @@ function schedulePoll(delay=5000) {
 }
 async function poll() {
   try {
-    if (!refreshing && !busy && !document.hidden && !sidebarActions?.active && !$('#repo-list:not([hidden])') && !$('dialog[open]') && !document.body.classList.contains('menu-dragging') &&
+    if (!refreshing && !busy && !document.hidden && !sidebarActions?.active && !$('#repo-list:not([hidden]),.batch-more[open],dialog[open]') && !document.body.classList.contains('menu-dragging') &&
         !document.body.classList.contains('menu-saving') && !searchComposing) await refresh();
   } catch(error) {
     $('#connection-status span').textContent='无法更新技能库，当前显示上次读取的内容。'+error.message;
@@ -1880,7 +2101,10 @@ async function start() {
     }
     await refresh();
     $('#search')?.focus();
-    document.addEventListener('visibilitychange',()=>schedulePoll(0));
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden&&quick){panelSession++;copyRequest=null}
+      schedulePoll(0);
+    });
     schedulePoll();
   } catch(error) {
     $('#app').innerHTML=`<main class="loading" role="alert"><h2>未能打开技能库</h2><p>${esc(error.message)}</p>

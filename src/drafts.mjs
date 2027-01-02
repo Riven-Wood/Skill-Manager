@@ -33,3 +33,13 @@ export function discardDraft(manager,skillId,ref) {
   const result=manager.db.prepare('DELETE FROM drafts WHERE id=? AND skillId=? AND revision=?').run(ref.id,skillId,ref.revision);
   if(!result.changes)changed();
 }
+
+export function adoptDisk(manager,skillId,version,ref) {
+  if(typeof version!=='string'||!version)throw Error('请提供核对过的正文版本');
+  const current=editorDocument(manager,skillId,'');
+  if(current.version===version&&ref){
+    discardDraft(manager,skillId,ref);
+    current.drafts=current.drafts.filter(d=>d.id!==ref.id);
+  }
+  return current;
+}

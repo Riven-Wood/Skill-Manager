@@ -5,6 +5,31 @@ const count=(state,id)=>state.skills.filter(s=>s.repoId===id).length;
 const groupOf=(state,id)=>state.unifiedRepoIds?.includes(id)?state.unifiedRepoIds:[id];
 const memberNames=(state,ids)=>state.repos.filter(r=>ids.includes(r.id)).map(r=>r.name).join('、');
 
+export function firstConnection(state){
+  const found=state.profiles.filter(p=>p.sourceDirs.length);
+  const destinations=found.map(p=>{
+    const locations=p.sourceDirs.map(dir=>'~/'+dir.split('/').slice(-2).join('/')).join(' · ');
+    return `<button data-connect="${esc(p.id)}" aria-haspopup="dialog">
+      ${icon('folder')}<span><strong>${esc(p.name)}</strong><small>${esc(locations)}</small></span>
+      <span>核对目录</span>${icon('step-next')}
+    </button>`;
+  }).join('');
+  return `<section class="first-connect" aria-labelledby="first-heading">
+    <div class="connect-heading">${icon('repo')}<h2 id="first-heading">接入已有技能</h2></div>
+    <p>${found.length?'找到了以下技能目录。请选择要管理的 Agent，再核对目录和仓库。':'选择使用的 Agent，指定存放技能的目录。'}</p>
+    ${destinations?`<div class="connect-sources">${destinations}</div>`:''}
+    <div class="actions">
+      <button data-do="add-agent" class="${found.length?'subtle':'primary'}" aria-haspopup="dialog">${icon('plus')}${found.length?'选择其他 Agent':'选择 Agent'}</button>
+      <button data-settings="agents" class="subtle">管理仓库与 Agent</button>
+    </div>
+    <div class="connect-impact">
+      <p>确认接入后，应用会备份原目录，把可管理的技能移入仓库，并在原位置建立链接。</p>
+      <p>${state.preferences.autoClassify?'自动分类已开启。接入可执行任务的 Codex 后，分类会使用当前账号的模型额度。':'自动分类已暂停，可以手动整理技能。'}
+      <button class="subtle" data-settings="jobs">分类设置</button></p>
+    </div>
+  </section>`;
+}
+
 export function repoPicker(state,current) {
   const ids=state.unifiedRepoIds||[],all=current==='unified';
   const label=all?'统一管理':state.repos.find(r=>r.id===current)?.name;

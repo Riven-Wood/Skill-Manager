@@ -9,7 +9,7 @@
 #editor h2 { margin: 0; flex-shrink: 0 }
 #editor .code { min-height: min(115px,16vh); flex: 1 1 50vh; resize: none; white-space: pre-wrap }
 #editor [role=status] { flex-shrink: 0; font-size: var(--label); max-height: 12vh; overflow: auto }
-#editor [role=status]:not(.error), #editor #compare span { color: var(--muted) }
+#editor [role=status], #editor #compare span { color: var(--muted) }
 #editor footer { margin-top: 0; flex-wrap: wrap }
 #editor [data-edit=copy] { margin-right: auto }
 #editor dialog { width: min(620px,90vw) }
@@ -20,8 +20,14 @@
 #editor .versions pre {
   margin: 4px 0; position: relative; height: 18vh; overflow: auto;
   background: var(--side); border: 1px solid var(--line); padding: 6px;
-  font: var(--small)/1.45 var(--code); white-space: pre-wrap; user-select: text;
+  font: var(--small)/1.45 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
 }
 #editor mark { color: var(--text); background: var(--soft); text-decoration: underline var(--accent) }
+#editor mark:empty::before { content:attr(data-note); color:var(--muted) }
 #editor .share-hint { margin: 0 }
 #editor .edit-correction { padding:9px 12px; color:var(--accent); background:var(--soft); border-radius:8px; font-size:var(--label); overflow:auto; max-height:15vh }
+@media(max-height:640px) {
+  #editor { padding:12px 18px }
+  #editor .share-hint { flex:none; padding:5px 10px; max-height:12vh; overflow:auto }
+  #editor .versions { margin:4px 0 }
+}

@@ -1,11 +1,12 @@
+export const validationCalls=(count,withEdits)=>count*(withEdits?10:7);
+
 export function callPlan(mode,count=1,withEdits){
   const unit='按独立会话计，重试另计，次数不能折算费用。';
   if(mode==='regular')return '预计调用 1 次。'+unit;
   if(mode==='structure')return '先比较目录 1 次，每个进入全文核对的候选组再调用 1 次。分组后更新预计次数，跳过的组不计入全文核对。'+unit;
-  const two=count*7,three=count*10;
-  if(withEdits===undefined)return '只初审 1 次。'+count+' 项任务，两组共 '+(1+two)+' 次，包含修改版的三组共 '+(1+three)+' 次。没有可采纳修改时自动比较原版与最少指令版。'+unit;
-  const rest=withEdits?three:two;
-  return '已完成初审。'+count+' 项任务，每项 '+(withEdits?'三':'两')+' 组各运行 3 次，盲评 1 次。还需 '+rest+' 次，合计 '+(1+rest)+' 次。'+unit;
+  if(withEdits===undefined)return '初审 1 次。'+count+' 项任务比较原版和最少指令版共调用 '+(1+validationCalls(count,false))+' 次，加入修改版共调用 '+(1+validationCalls(count,true))+' 次。没有可采纳修改时自动比较两组。'+unit;
+  const rest=validationCalls(count,withEdits);
+  return '已完成初审。'+count+' 项任务，每项分'+(withEdits?'三':'两')+'组，每组运行 3 次，每项盲评 1 次。还需 '+rest+' 次，合计 '+(1+rest)+' 次。'+unit;
 }
 
 const typeNames={run:'运行',judge:'盲评',catalog:'比较目录',draft:'全文核对',review:'初审'};

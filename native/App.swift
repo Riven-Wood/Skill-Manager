@@ -195,7 +195,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func setupWindows() {
         mainWeb = makeWebView(); window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 790), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.delegate = self
-        window.title = "Skill Manager"; window.minSize = NSSize(width: 850, height: 600); window.contentView = mainWeb; window.isReleasedWhenClosed = false; window.center()
+        window.title = "Skill Manager"
+        window.minSize = NSSize(width: 850, height: 600)
+        window.contentView = mainWeb
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.setFrameAutosaveName("SkillManagerLibrary")
         showManager()
         registerShortcut()
     }
@@ -225,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
             case .failure(let error):
                 self.showManager()
                 let alert = NSAlert()
-                alert.messageText = "无法确认正文是否已保存"
+                alert.messageText = "无法确认当前修改是否已保存"
                 alert.informativeText = "请先保留尚未保存的文字。" + error.localizedDescription
                 alert.addButton(withTitle: "返回窗口")
                 alert.addButton(withTitle: quitting ? "仍要退出" : "仍要关闭")
@@ -270,7 +275,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         app.addItem(.separator()); app.addItem(withTitle: "退出 Skill Manager", action: #selector(quit), keyEquivalent: "q")
         let editItem = NSMenuItem(), edit = NSMenu(title: "编辑"); editItem.submenu = edit; main.addItem(editItem)
         for (title, selector, key) in [("撤销", "undo:", "z"), ("剪切", "cut:", "x"), ("复制", "copy:", "c"), ("粘贴", "paste:", "v"), ("全选", "selectAll:", "a")] { edit.addItem(withTitle: title, action: Selector(selector), keyEquivalent: key) }
+        let windows = NSMenu(title: "窗口")
+        windows.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windows.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windows.addItem(withTitle: "缩放", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        let windowItem = NSMenuItem()
+        windowItem.submenu = windows
+        main.addItem(windowItem)
         NSApp.mainMenu = main
+        NSApp.windowsMenu = windows
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let icon = NSImage(contentsOf: resources.appendingPathComponent("SkillManager.icns")) {
             icon.size = NSSize(width: 20, height: 20)
@@ -295,7 +308,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
     @objc func showSettings() { showManager(); mainWeb?.evaluateJavaScript("window.showSettings()", completionHandler: nil) }
     @objc func about() { NSApp.orderFrontStandardAboutPanel(options: [.applicationName: "Skill Manager", .applicationVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""]) }
-    @objc func showManager() { guard window != nil else { return }; panel?.close(); window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+    @objc func showManager() {
+        guard let window else { return }
+        panel?.close()
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
     @objc func showQuick() {
         guard serviceURL != nil else { return }
         if let panel, panel.isVisible && panel.isKeyWindow { panel.close(); return }

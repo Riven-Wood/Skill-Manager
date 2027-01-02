@@ -58,13 +58,14 @@
 .review-purpose:has(.review-pick[aria-pressed=true]) { border-color: var(--accent); background: color-mix(in srgb,var(--soft) 72%,var(--bg)); box-shadow: inset 0 0 0 .5px var(--accent) }
 .review-modes [aria-pressed=true] strong { color: var(--accent) }
 .review-modes [aria-pressed=true] strong::after { content: '✓'; margin-left:auto; text-align:center; font-size: 12px; width:18px; line-height:18px; color:var(--on-accent); background:var(--accent); border-radius:50% }
+.review-settings { display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin-bottom:12px }
 .review-methods { display: inline-flex; flex-wrap: wrap; padding: 3px; border-radius: 9px; background: var(--side); gap: 3px }
 .review-methods button { background: transparent; border: 0; color: var(--muted); padding: 5px 13px; border-radius: 7px }
 .review-methods button[aria-pressed=true] { background: var(--bg); box-shadow: 0 1px 4px #13163722; color: var(--accent); font-weight: 600 }
-.review-body .review-method-help { margin: 9px 0 18px }
+.review-body .review-method-help { margin:0; flex:1 1 220px }
 .review-heading,.review-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
 .review-heading { padding: 16px 0 12px; border-top: 1px solid var(--line) }
-.review-heading [data-review=custom] { margin-left:auto; color:var(--accent) }
+.review-heading button { margin-left:auto; color:var(--accent) }
 .review-entire { background:var(--side); padding:12px 16px; border-radius:10px }
 .review-entire > p { margin-top:0 }
 .review-roster summary { color:var(--accent); font-weight:550 }
@@ -82,6 +83,7 @@
 .review-list label { display:flex; align-items:center; gap:12px; padding: 10px 13px; cursor:pointer }
 .review-list label + label { border-top:1px solid var(--line) }
 .review-list label:hover { background:var(--hover) }
+.review-list label:has(:focus-visible) { outline:2px solid var(--accent); outline-offset:-2px }
 .review-list label:has(:checked) { background:color-mix(in srgb,var(--soft) 58%,var(--bg)) }
 .review-list label > span:first-of-type { flex: 0 0 34%; min-width: 0 }
 .review-list strong { font-weight:550 }
@@ -92,32 +94,34 @@
 .review-cost summary { cursor:pointer }
 .review-cost[open] { max-height:22vh; overflow:auto }
 .review-cost p { margin:6px 0 }
+.review-page footer > .review-cost { max-width:50%; margin:0 }
 .review-page[data-phase=setup] footer { padding-block:11px }
 .review-page[data-phase=setup] .review-body { display:flex; flex-direction:column }
 .review-page[data-phase=setup] .review-body > * { flex-shrink:0 }
 .review-custom { display:flex; flex-direction:column; flex:1; min-height:170px }
 .review-page[data-phase=setup]:has(.review-inputs[hidden]) .review-list { flex:1; max-height:none; min-height:125px }
-.review-page[data-phase=setup]:has(.review-inputs:not([hidden])) .review-custom { flex:none }
-.review-page[data-phase=setup]:has(.review-confirm) .review-body { display:none }
-.review-methods { align-self:flex-start }
+.review-page[data-phase=setup]:has(.review-inputs:not([hidden])) .review-custom { flex:none; min-height:0 }
 .review-filters button:enabled:not([aria-pressed=true]) { color:var(--muted) }
 .review-filters button:enabled:hover { color:var(--accent) }
 .review-cost .review-plan { font-size:var(--small); padding:0; background:transparent; margin:4px 0 0 }
 .review-page [data-review=currentOnly] { margin-bottom: 6px; color: var(--orange) }
-.review-page:has(.review-confirm) .review-body { display:none }
-.review-page .review-confirm { max-height:none; flex:1; min-height:0; border-top:0 }
-.review-page .review-confirm > .actions { position:sticky; bottom:calc(-1 * 12px); background:var(--bg); padding:12px 0 }
+.review-page:has(> .review-expanded) .review-body { display:none }
+.review-page .review-expanded { max-height:none; flex:1; min-height:0; border-top:0 }
+.review-expanded > .actions { position:sticky; bottom:-12px; background:var(--bg); padding:12px 0 }
 @container (max-width: 720px) {
   .review-modes { gap:8px; margin-bottom:10px }
+  .review-page[data-phase=setup] .review-body { padding-block:10px }
   .review-modes .review-pick { padding:9px 10px }
-  .review-purpose [data-purpose] { padding:6px; font-size:var(--small) }
-  .review-modes strong { font-size:1em; gap:5px; margin-bottom:4px }
-  .review-modes span { font-size:var(--small) }
+  .review-purpose [data-purpose] { padding:5px; font-size:var(--small) }
+  .review-modes strong { font-size:1em; gap:5px; margin:0 }
+  .review-modes .review-pick span { display:none }
   .review-modes .icon { width:17px; height:17px }
-  .review-heading { padding:10px 0 }
-  .review-body .review-method-help { margin:6px 0 10px }
+  .review-heading { padding:7px 0 }
+  .review-settings { margin-bottom:8px; column-gap:10px }
+  .review-body .review-method-help { font-size:var(--small) }
   .review-page header, .review-page footer { padding-block:10px }
-  .review-filters { gap: 3px }
+  .review-filters { gap:3px; margin-bottom:6px }
+  .review-list label { padding:8px 10px; gap:9px }
 }
 @container (max-width: 490px) {
   .review-modes { grid-template-columns:1fr }
@@ -156,7 +160,13 @@
 .review-notice, .review-confirm { padding: 12px var(--pad); border-top: 1px solid var(--line); font-size: var(--label); overflow: auto; flex: none; max-height: 36vh }
 .review-notice:not(.error) { color: var(--accent); background: var(--side) }
 .review-confirm .actions { justify-content: flex-end; margin-top: 12px }
-.review-body[inert] { opacity: .5 }
+.review-confirm:not(.review-expanded) {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 16px;
+  background:var(--side); border-top-color:var(--edge);
+}
+.review-confirm:not(.review-expanded) > p { margin:0; color:var(--muted) }
+.review-confirm:not(.review-expanded) > .actions { grid-area:1/2/3; align-self:center; margin:0 }
+.review-body[inert]:has(~ footer:not([hidden])) { opacity:.5 }
 .review-row {
   width: 100%; text-align: left; justify-content: space-between; padding: 12px 8px;
   border-color: transparent; border-bottom-color: var(--line); border-radius: 0;
@@ -199,7 +209,7 @@
 .review-page:has(.review-next[data-status=paused]) header .chip { color: var(--error); background: var(--side) }
 
 .review-body, .review-confirm { overflow-wrap: anywhere }
-.review-plan, .selection-plan, .review-calls {
+.review-plan, .review-calls {
   background: var(--soft); padding: 10px 12px; border-radius: 8px; font-size: var(--label); line-height: 1.6;
 }
 .review-calls ol { padding-left: 24px }

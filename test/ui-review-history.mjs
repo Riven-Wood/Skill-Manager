@@ -77,8 +77,37 @@ try{
   await page.locator('.review-page[data-phase=setup]').waitFor();
   assert.match(await page.locator('.review-list').innerText(),/sample/);
   assert.equal(await page.locator('[data-target]:checked').count(),1);
+  const templates=Promise.withResolvers(),record=Promise.withResolvers();
+  await page.route('**/api/action',async route=>{
+    const {method,args}=route.request().postDataJSON();
+    const op=method==='review'&&args[0].op;
+    if(op==='templates')templates.resolve(route);
+    else if(op==='get'&&!args[0].known)record.resolve(route);
+    else await route.continue();
+  });
+  await click('[data-review=deep]');
+  const task=page.locator('.review-draft [name=task]');
+  await task.fill('尚未保存的验证任务');
+  await click('[data-review=history]');
+  await row.waitFor();
+  await (await templates.promise).fulfill({json:{result:[{id:'T',name:'迟到的模板',task:'旧任务',rubric:'旧规则'}]}});
+  await row.click();
+  const pending=await record.promise;
+  await page.keyboard.press('Escape');
+  await task.waitFor();
+  await page.locator('.review-template').filter({hasText:'迟到的模板'}).waitFor();
+  const late=page.waitForResponse(response=>response.request().postData()===pending.request().postData());
+  await pending.continue();
+  await (await late).finished();
+  await task.press('Escape');
+  await page.locator('.review-confirm').waitFor();
+  await click('[data-review=back]');
+  assert.equal(await task.inputValue(),'尚未保存的验证任务');
+  await click('[data-review=close]');
+  await click('[data-review=confirm]');
+  await page.locator('.review-page').waitFor({state:'detached'});
   assert.deepEqual(errors,[]);
-  console.log(browserName,'历史列表 31 条，旧任务 16000 字，增量返回 1 条，焦点保留，模拟隐藏与关闭后无轮询。');
+  console.log(browserName,'历史列表 31 条，旧任务 16000 字，增量返回 1 条，焦点保留，模拟隐藏与关闭后无轮询。迟到的模板正常显示，迟到的记录未替换编辑稿。');
 }finally{
   await browser?.close();
   await server?.close();

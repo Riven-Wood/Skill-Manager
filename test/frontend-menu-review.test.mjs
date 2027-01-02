@@ -38,6 +38,43 @@ test('Enter never copies a skill excluded by the current quick-panel filter',asy
   assert.equal(result.length,0);
 });
 
+test('快速连续回车只复制一次，切换目标后忽略上次尚未完成的核对',async()=>{
+  const result=await harness(`state=${JSON.stringify(state())};repoId='r1';
+    const calls=[],writes=[],hidden=[];
+    const gate=Promise.withResolvers();
+    action=async(method,args)=>{
+      calls.push(method);
+      if(method==='resolveCopy'){await gate.promise;return resolve(args[0],state)}
+    };
+    render=()=>{};copy=async text=>writes.push(text);toast=()=>{};
+    window.webkit={messageHandlers:{native:{postMessage:({action})=>hidden.push(action)}}};
+    (async()=>{
+      updateSearch('alpha');
+      const enter=()=>handlers.keydown({key:'Enter',preventDefault(){}});
+      const a=enter(),b=enter();
+      window.setActiveBundle('bundle-b');
+      updateSearch('beta');
+      gate.resolve();
+      await Promise.all([a,b]);
+      const early={calls:[...calls],writes:writes.length,hidden:hidden.length};
+      await Promise.all([enter(),enter()]);
+      return {early,calls,writes,hidden};
+    })()`);
+  assert.deepEqual({...result.early,calls:[...result.early.calls]},{calls:['resolveCopy'],writes:0,hidden:0});
+  assert.deepEqual([...result.calls],['resolveCopy','resolveCopy','recordUsage']);
+  assert.equal(result.writes.length,1);
+  assert.match(result.writes[0],/「beta」/);
+  assert.deepEqual([...result.hidden],['hide']);
+});
+
+test('主窗口复制成功后刷新失败，仍明确告知调用指令已经复制',async()=>{
+  const result=await harness(`state=${JSON.stringify(state())};repoId='r1';const messages=[];
+    action=async(method,args)=>method==='resolveCopy'?resolve(args[0],state):undefined;
+    copy=async()=>{};toast=text=>messages.push(text);refresh=async()=>{throw Error('暂时中断')};
+    (async()=>{await handlers.click({target:{closest:()=>({dataset:{copySkill:'alpha'}})}});return messages})()`,'');
+  assert.match(result.join(' '),/已复制.*暂时中断/);
+});
+
 function markup(data,overrides={}){
   const source=fs.readFileSync(new URL('../web/menu.js',import.meta.url),'utf8').replace(/^import .*\n/,'').replace(/^export /gm,'');
   const args={state:data,repoId:'r1',agentId:'a',page:'skills',selected:null,category:'all',expanded:new Set(['skills','skills:root','skills:child','skills:unclassified']),...overrides};

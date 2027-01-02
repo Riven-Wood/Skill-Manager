@@ -1,7 +1,14 @@
 import {repoSettings} from './repositories.mjs';
 
-export function createSettings({state,repoId,trashContent,settingsTab,settingsOwner,icon,title,esc,empty,changeBanner,classificationStatus,backgroundAgent,scanButton,referenceGroups}){
-function selectSetting(name,values){const current=state.preferences[name];return `<select data-pref="${name}" aria-label="${name}">${values.map(([value,label])=>`<option value="${value}" ${String(current)===value?'selected':''}>${label}</option>`).join('')}</select>`}
+export function createSettings({state,repoId,trashContent,settingsTab,settingsOwner,returnPage,icon,title,esc,empty,changeBanner,classificationStatus,backgroundAgent,scanButton,referenceGroups}){
+function preferenceRow(name,label,description,values){
+  const current=String(state.preferences[name]);
+  const options=values.map(([value,text])=>`<option value="${value}" ${current===value?'selected':''}>${text}</option>`).join('');
+  return `<div class="setting-row">
+    <div><h3><label for="pref-${name}">${label}</label></h3><p id="help-${name}">${description}</p></div>
+    <select id="pref-${name}" data-pref="${name}" aria-label="${label}" aria-describedby="help-${name}">${options}</select>
+  </div>`;
+}
 function settingRow(label,description,control){return `<div class="setting-row"><div><h3>${label}</h3><p>${description}</p></div>${control}</div>`}
 function agentList(){const profiles=state.profiles;return `${repoSettings(state)}<div class="section-heading"><h2>已接入的 Agent</h2><button data-do="custom-agent">${icon('plus')}自定义 Agent</button></div><div class="settings-group">${state.agents.map(a=>{const runner=state.background?.agents?.find(x=>x.id===a.id&&x.repoId===a.repoId),issues=(state.referenceIssues||[]).filter(r=>a.sourceDirs.some(d=>r.path.startsWith(d+'/')));return `<div class="agent-row"><div><h3>${esc(a.name)}</h3><p>使用 ${esc(state.repos.find(r=>r.id===a.repoId)?.name)} <span class="${issues.length?'notice':'healthy'}">· ${issues.length?`${issues.length} 处引用异常`:'引用正常'}</span></p><p class="muted">${runner?.available?'支持在独立后台会话中自动分类、审查和验证。':esc(runner?.reason||'已共享技能，暂不支持独立后台会话。')}</p><details><summary>用户技能目录</summary>${a.sourceDirs.map(d=>`<p class="mono">${esc(d)}</p>`).join('')}</details></div><div class="actions"><button data-binding="${a.id}">更换仓库</button><button data-detach="${esc(a.id)}" aria-haspopup="dialog">停止管理</button></div></div>`}).join('')||empty('尚未接入 Agent','选择下方检测到的 Agent，导入实际安装的用户技能。')}</div><details class="other-agents" open><summary>可接入的 Agent</summary><div class="agent-grid">${profiles.filter(p=>!state.agents.some(a=>a.id===p.id)).map(p=>`<div class="agent-option"><strong>${esc(p.name)}</strong><span class="muted">${p.sourceDirs.length?'已找到用户技能目录':'可指定用户技能目录'}</span><button data-connect="${p.id}">接入</button></div>`).join('')||'<p class="muted">预设 Agent 均已接入</p>'}</div></details>`}
 function jobsList(){
@@ -20,8 +27,8 @@ function jobsList(){
    ${canRetry?`<button data-do="retry">${failed?'重试失败任务':'立即分类'}</button>`:''}
  </div>
  <div class="settings-group">
-   ${settingRow('自动发现新技能','监听已接入的用户技能目录。关闭后仍可手动扫描。',selectSetting('autoDiscover',[['true','开启'],['false','关闭']]))}
-   ${settingRow('自动分类','后台调用 Codex 按用途分类，使用已登录账号的额度。文件位置、手动分类和自定义名称保持不变。',selectSetting('autoClassify',[['true','开启'],['false','暂停']]))}
+   ${preferenceRow('autoDiscover','自动发现新技能','监听已接入的用户技能目录。关闭后仍可手动扫描。',[['true','开启'],['false','关闭']])}
+   ${preferenceRow('autoClassify','自动分类','调用 Codex 按用途分类，会使用当前账号额度。保留文件位置、手动分类和自定义名称。',[['true','开启'],['false','暂停']])}
  </div>
  <div class="section-heading"><h2>分类任务</h2>${scanButton('扫描技能')}</div>
  <div class="settings-group">${jobs.map(j=>`<div class="job-row">
@@ -31,7 +38,27 @@ function jobsList(){
  </div>`).join('')||empty('暂无分类任务','新发现的技能会出现在这里。')}</div>`;
 }
 
-function appearance(){return `<div class="settings-group">${settingRow('主题','选择界面外观。',selectSetting('theme',[['system','跟随系统'],['light','浅色'],['dark','深色']]))}${settingRow('文字大小','同时应用于管理窗口和快捷面板。',selectSetting('textSize',[['small','小'],['default','默认'],['large','大']]))}${settingRow('列表密度','调整技能列表行间距。',selectSetting('density',[['compact','紧凑'],['comfortable','宽松']]))}${settingRow('全局快捷键','在任何应用中打开技能面板。',selectSetting('shortcut',[['default','⌃⌥Space'],['alternate','⌘⇧Space']]))}${settingRow('菜单栏入口','关闭后仍可使用快捷键或 Dock 打开应用。',selectSetting('menuBar',[['true','显示'],['false','隐藏']]))}</div>`}
+function appearance(){
+  return `<h2>窗口显示</h2><div class="settings-group">
+    ${preferenceRow('theme','主题','同时应用于技能库和快捷面板。',[['system','跟随系统'],['light','浅色'],['dark','深色']])}
+    ${preferenceRow('textSize','文字大小','调整名称、用途说明和操作按钮的字号。',[['small','小'],['default','默认'],['large','大']])}
+    ${preferenceRow('density','列表密度','调整技能列表的行间距。',[['compact','紧凑'],['comfortable','宽松']])}
+  </div>
+  <h2>快捷面板</h2><div class="settings-group">
+    ${preferenceRow('shortcut','全局快捷键','在其他应用中打开或收起技能面板。',[['default','⌃⌥Space'],['alternate','⌘⇧Space']])}
+    ${preferenceRow('menuBar','菜单栏入口','隐藏后仍可用全局快捷键或程序坞打开应用。',[['true','显示'],['false','隐藏']])}
+  </div>
+  <h2>常用键盘操作</h2><dl class="key-guide">
+    <div><dt>打开主窗口或快捷面板</dt><dd><kbd>⌘ 1</kbd> <kbd>⌘ 2</kbd></dd></div>
+    <div><dt>在当前列表中搜索</dt><dd><kbd>⌘ F</kbd></dd></div>
+    <div><dt>在搜索结果中选择技能</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd></div>
+    <div><dt>在技能库查看详情，在快捷面板复制调用</dt><dd><kbd>回车</kbd></dd></div>
+    <div><dt>收起详情、清空搜索或返回上一页</dt><dd><kbd>Esc</kbd></dd></div>
+    <div><dt>打开设置</dt><dd><kbd>⌘ ,</kbd></dd></div>
+    <div><dt>关闭当前窗口</dt><dd><kbd>⌘ W</kbd></dd></div>
+    <div><dt>最小化主窗口</dt><dd><kbd>⌘ M</kbd></dd></div>
+  </dl>`;
+}
 function history(){
  const list=issues=>`<div class="settings-group">${issues.map(i=>`<div class="issue"><strong class="mono">${esc(i.path)}</strong><p>${esc(i.error)}</p></div>`).join('')}</div>`;
  const groups=referenceGroups();
@@ -60,7 +87,7 @@ function settings(){
   }
   return `<div class="settings-shell">
     <aside class="settings-sidebar">
-      <button class="subtle settings-back" data-page="skills" aria-keyshortcuts="Escape">${icon('back')}返回技能库<kbd aria-hidden="true">Esc</kbd></button>
+      <button class="subtle settings-back" data-page="skills" aria-keyshortcuts="Escape">${icon('back')}返回${returnPage==='workflows'?'工作流':returnPage==='review'?'技能审查':'技能库'}<kbd aria-hidden="true">Esc</kbd></button>
       <div class="settings-caption"><h1>设置</h1><span class="healthy" role="status"></span></div>
       <nav class="settings-tabs" aria-label="设置分组">
         ${Object.entries(settingsSections).map(([id,item])=>`<button data-settings="${id}" aria-current="${settingsTab===id}">${icon(item.icon)}${item.label}</button>`).join('')}

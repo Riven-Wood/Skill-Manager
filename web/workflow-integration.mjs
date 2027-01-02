@@ -39,7 +39,7 @@ export function openIntegration({host,restoreEditor,draft,skills,action,esc,adop
   }
   function choose(){
     phase='choose';
-    render('一键整合',`<div class="wi-goal">${esc(draft.goal)}</div>
+    render('用 Codex 整合',`<div class="wi-goal">${esc(draft.goal)}</div>
       <details class="wi-sources"><summary>核对所选的 ${selected.length} 个技能</summary>
       <ol>${selected.map(s=>`<li>${esc(label(s))}</li>`).join('')}</ol></details>
       <div class="wi-modes">
@@ -52,7 +52,7 @@ export function openIntegration({host,restoreEditor,draft,skills,action,esc,adop
       </div>
       ${readonly?`<p class="notice">「${esc(label(readonly))}」为只读技能。深度整合仅支持受管技能。</p>`:''}
       <p class="muted">提交后，Codex 会收到工作流名称、目标、步骤说明和所选技能的完整正文。深度复核还会提交新稿。使用已登录账号的额度，附属文件内容留在本机。</p>`,
-      button('close','返回编辑','subtle')+button('start','确认整合','primary'));
+      button('close','返回编辑','subtle')+button('start','确认调用 Codex','primary'));
     if(unavailable>=0){
       error('第 '+(unavailable+1)+' 步'+(selected[unavailable]?.reason||'已不可用')+'，请先更换技能。');
       find('[data-wi=start]').disabled=true;

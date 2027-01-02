@@ -18,18 +18,25 @@
 }
 .flow-panel header { justify-content: space-between }
 .flow-panel h2 { font-size: 1.5em; margin: 0; flex: 1; min-width: 0 }
+.flow-panel header:has(.flow-search) h2 { flex:none; margin-right:4px }
+.flow-search { max-width:32em; height:36px; margin-right:auto }
+.flow-search [role=status] { flex:none; font-size:var(--small); font-variant-numeric:tabular-nums }
 .flow-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px var(--gutter) 18px }
-.flow-body .flow-intro { margin: 0 0 6px; color: var(--muted) }
+.flow-body .flow-intro { margin: 0; color: var(--muted); font-size:var(--small) }
 .flow-body article { padding: 17px 0 12px }
 .flow-body article + article { border-top: 1px solid var(--line) }
-.flow-summary { justify-content: space-between }
+.flow-summary { justify-content: space-between; align-items:baseline }
 .flow-summary span { font-size: var(--label); color: var(--muted); white-space: nowrap }
 .flow-body article p { margin: 5px 0 11px; white-space: pre-wrap }
 .flow-body article p:not(.notice) { color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
+.flow-issues { margin-bottom:10px; font-size:var(--label); line-height:1.65 }
+.flow-issues summary { color:inherit }
+.flow-issues ul { padding-left:1.5em; margin:6px 0 }
 .flow-tools { gap: 4px; flex-wrap: wrap }
 .flow-tools button { padding-inline: 9px }
 .flow-tools .flow-copy { background: var(--soft); color: var(--accent); border-color: transparent; font-weight: 560 }
 .flow-tools .flow-copy:hover { border-color: var(--accent) }
+.flow-tools button:disabled { color:var(--muted) }
 .flow-tools .flow-remove { margin-left: auto; color: var(--muted) }
 .flow-tools .flow-remove:hover, .flow-panel footer .flow-remove { color: var(--error) }
 .flow-empty { margin: clamp(25px,16vh,190px) auto 28px; max-width: 26em; text-align: center }
@@ -41,6 +48,11 @@
 .flow-panel footer span { margin-right: auto }
 .flow-panel [hidden] { display: none !important }
 .flow-manual { margin: 0; white-space: pre-wrap; font: var(--label)/1.7 var(--code); user-select: text }
+.flow-manual:focus-visible { outline-offset:-2px }
+@container (max-width:620px) {
+  .flow-search { flex:1 0 100%; order:1; max-width:none }
+  .flow-panel header:has(.flow-search) { gap:8px; padding-block:10px }
+}
 @container (max-width:600px) {
   .flow-panel :is(header,footer,.flow-body) { padding: 12px 14px }
   .flow-tools button { padding-inline: 6px }
@@ -60,9 +72,10 @@
 .run-pair textarea { min-height:4em }
 .run-record {
   width:100%; display:flex; align-items:center; justify-content:space-between; gap:12px;
-  padding:15px 10px; border:none; text-align:left; white-space:normal; overflow-wrap:anywhere;
+  padding:15px 10px; border:none; border-radius:0; text-align:left; white-space:normal; overflow-wrap:anywhere;
 }
 .run-record + .run-record { border-top:1px solid var(--line) }
+.run-record > span:first-child { min-width:0 }
 .run-record b { font-size:1.1em; font-weight:600 }
 .run-record span + span { flex:none; color:var(--accent) }
 .run-edit { font-size:var(--label) }
@@ -185,6 +198,9 @@
   .run-filenames { grid-column:1/-1; grid-row:2 }
 }
 @container (max-width:400px) {
+  .run-record { flex-direction:column; align-items:flex-start; gap:5px }
+  .flow-summary { flex-direction:column; gap:3px }
+  .flow-panel header:has(.flow-search) .flow-search .icon { display:block }
   .flow-panel header:not(.run-heading) .icon,.flow-panel footer .icon { display:none }
   .flow-panel h2 { font-size:1.2em; flex-basis:auto }
   .flow-panel :is(header,footer) { gap:6px }

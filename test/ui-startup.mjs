@@ -13,11 +13,28 @@ let server,browser;
 try{
   server=await startServer({home,root:path.join(home,'store'),watch:false,dispatch:false});
   const m=server.manager;
+  const agentDir=path.join(home,'.codex','skills','unmanaged');
+  fs.mkdirSync(agentDir,{recursive:true});
+  fs.writeFileSync(path.join(agentDir,'SKILL.md'),'---\nname: unmanaged\ndescription: 等待接入\n---\n原件');
+  browser=await playwright[engine].launch();
+  const first=await browser.newPage({viewport:{width:850,height:570}});
+  first.setDefaultTimeout(4000);
+  await first.goto(server.url+'/#token='+server.token);
+  await first.locator('.workspace').waitFor();
+  assert.equal(await first.locator('.workspace-body [data-connect=codex]').count(),1);
+  assert.match(await first.locator('.workspace-body').innerText(),/备份/);
+  await first.locator('.workspace-body [data-connect=codex]').click();
+  await first.locator('#repo-mode').waitFor();
+  await first.keyboard.press('Escape');
+  await first.locator('#dialog').waitFor({state:'hidden'});
+  assert.equal(m.state.agents.length,0);
+  assert.ok(fs.lstatSync(agentDir).isDirectory());
+  assert.ok(fs.readFileSync(path.join(agentDir,'SKILL.md'),'utf8').endsWith('原件'));
+  await first.close();
   const dir=path.join(m.repo('default').path,'sample');
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir,'SKILL.md'),'---\nname: sample\ndescription: 查找资料\n---\n正文');
   m.scan();
-  browser=await playwright[engine].launch();
   const page=await browser.newPage({viewport:{width:850,height:570}});
   page.setDefaultTimeout(5500);
   const errors=[],assets=[];
@@ -36,15 +53,24 @@ try{
   assert.deepEqual(assets.filter(name=>deferred.test(name)),[]);
 
   await page.locator('#search').fill('查找');
+  await page.locator('[data-check]').click();
+  await page.locator('[data-skill]').click();
   await page.route(stateRoute,unavailable);
   await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
   await page.locator('#retry-connection').waitFor();
+  const warning=await page.locator('#connection-status').boundingBox();
+  for(const selector of ['.batch-tools','.detail-footer']){
+    const control=await page.locator(selector).boundingBox();
+    assert.ok(control.y+control.height<=warning.y,'断线提示不能遮住批量操作或详情命令');
+  }
   await page.unroute(stateRoute,unavailable);
   m.updatePersonal(m.state.skills[0].id,{displayName:'查找材料'});
   await page.locator('#retry-connection').click();
   await page.locator('#connection-status').waitFor({state:'hidden'});
   assert.equal(await page.locator('#search').inputValue(),'查找');
   assert.equal(await page.locator('.skill-title strong').innerText(),'查找材料');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-do=clear-selection]').click();
 
   const release=Promise.withResolvers();
   await page.route('**/review.js',async route=>{await release.promise;await route.continue()});

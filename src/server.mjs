@@ -1,4 +1,4 @@
-import {editorDocument,saveDraft,discardDraft} from './drafts.mjs';
+import {editorDocument,saveDraft,discardDraft,adoptDisk} from './drafts.mjs';
 import {createWorkflowIntegration} from './workflow-integration.mjs';
 import {workflowAction} from './workflows.mjs';
 import {needsRunInventory} from './run-records.mjs';
@@ -22,21 +22,44 @@ import {registerSession} from './scan-worker.mjs';
 import {createAssetHandler} from './web-assets.mjs';
 import {indexTarget} from './skill-index.mjs';
 const base=path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const referenceLocation=({path,skillId})=>({path,skillId});
 function libraryView({batches,sessions,lastTx,refs,jobs,events,...state}){
   return {...state,events:events.slice(0,30),
-    refs:refs.map(({path,skillId})=>({path,skillId})),
+    refs:refs.map(referenceLocation),
     jobs:jobs.map(({skillId,repoId,status,error})=>({skillId,repoId,status,error}))};
 }
+function quickSkill({id,repoId,categoryId,name,slug,path,displayName,note,description,manual,favorite,lastUsedAt,useCount,
+  source,readOnly,pluginName,version,searchAliases,codexStatus,scanError}){
+  return {id,repoId,categoryId,name,slug,path,displayName,note,description,manual,favorite,lastUsedAt,useCount,
+    source,readOnly,pluginName,version,searchAliases,codexStatus,scanError};
+}
+function quickView({repos,agents,unifiedRepoIds,preferences,categories,menuOrder,skills,catalog,trash,importIssues,referenceIssues,refs}){
+  const changed=new Set(referenceIssues.map(issue=>issue.path));
+  return {
+    profiles:quickProfiles,unifiedRepoIds,preferences,menuOrder,
+    repos:repos.map(({id,name,scanError})=>({id,name,scanError})),
+    agents:agents.map(({id,name,repoId})=>({id,name,repoId})),
+    categories:categories.map(({id,repoId,parentId,name,scanError})=>({id,repoId,parentId,name,scanError})),
+    skills:skills.map(quickSkill),
+    catalog:catalog&&{repoId:catalog.repoId,warning:catalog.warning,
+      items:catalog.items.filter(item=>item.codexStatus==='enabled').map(quickSkill)},
+    trash:trash.map(({id,repoId,categoryId})=>({id,repoId,categoryId})),
+    importIssues:importIssues.map(({repoId,error})=>({repoId,error})),
+    referenceIssues,refs:changed.size?refs.filter(ref=>changed.has(ref.path)).map(referenceLocation):[]
+  };
+}
 export const defaultRoot=()=>process.env.SKILLMANAGER_ROOT||path.join(os.homedir(),'Library/Application Support/SkillManager');
-export function profiles(home=os.homedir()){
-  return [
+const profileDefinitions=[
     ['codex','Codex',['.codex/skills','.agents/skills'],'com.openai.codex','hooks'],
     ['zcode','ZCode · GLM',['.zcode/skills'],'dev.zcode.app','hooks'],
     ['workbuddy','WorkBuddy',['.codebuddy/skills','.workbuddy/skills'],'com.tencent.workbuddy.mac','bridge'],
     ['deepseek','DeepSeek Harness',['.dsh/skills'],'com.deepseek.dsh','bridge'],
     ['qwen-code','Qwen Code',['.qwen/skills'],'','bridge'],
     ['qwen','千问',['.qwenwork/skills'],'com.alibaba.tongyi','custom']
-  ].map(([id,name,dirs,bundleId,adapter])=>({id,name,bundleId,adapter,sourceDirs:dirs.map(d=>path.join(home,d)).filter(d=>fs.existsSync(d))}));
+];
+const quickProfiles=profileDefinitions.map(([id,,,bundleId])=>({id,bundleId}));
+export function profiles(home=os.homedir()){
+  return profileDefinitions.map(([id,name,dirs,bundleId,adapter])=>({id,name,bundleId,adapter,sourceDirs:dirs.map(d=>path.join(home,d)).filter(d=>fs.existsSync(d))}));
 }
 function canRevealFolder(state,dir){
   if(typeof dir!=='string'||!path.isAbsolute(dir)||path.resolve(dir)!==dir)return false;
@@ -95,7 +118,7 @@ export async function startServer({root=defaultRoot(),home=os.homedir(),port=0,w
     createRepo:1, renameRepo:2, createCategory:1, updateCategory:2, deleteCategory:1, moveSkill:2, unlock:1,
     connectAgent:2, setUnifiedRepos:1, bindAgent:2, claim:2, applyClassification:1, failBatch:3, retry:1,
     resolveCopy:1, workflow:1, workflowRun:1, integrateWorkflow:1, unlockSkills:1, saveDraft:1, discardDraft:2, editSkill:4, moveMenuNode:1, organize:1, undoOrganization:1, updatePersonal:2,
-    recordUsage:1, updatePreferences:1, previewReferenceRepair:1, repairReferences:1,
+    recordUsage:1, updatePreferences:1, previewReferenceRepair:1, repairReferences:1, adoptDisk:3,
     trashSkills:1, restoreSkills:1, purgeSkills:1,
     scan:1, hook:2, register:2, review:1, previewDetach:1, detachAgent:1, skillHistory:1, checkSkills:1, healthRepair:1, revealFolder:1, skillIndex:1, domainEntry:1
   };
@@ -259,21 +282,24 @@ export async function startServer({root=defaultRoot(),home=os.homedir(),port=0,w
     }
     // On macOS the native event stream can become ready after fs.watch returns.
     // Reconcile once after registration; normal events share the debounce timer.
+    if (registered) fileRevision++;
     if (registered || !watchers.size) scheduleDiscovery();
   }
-  function sendState(req, res, library) {
-    const tasks=background.state();
-    const revision = [manager.state.lastTx,manager.personal.revision, JSON.stringify(tasks), fileRevision, scanError, watchError, Boolean(scanSnapshot)].join('|');
+  function sendState(req, res, view) {
+    const tasks=view==='quick'?undefined:background.state();
+    const revision = JSON.stringify([manager.state.lastTx,manager.personal.revision,tasks,fileRevision,scanError,watchError,Boolean(scanSnapshot)]);
     const requested = req.headers['if-none-match'];
-    const verifiedState = verifiedStates.get(library);
+    const verifiedState = verifiedStates.get(view);
     const unchanged = () => { res.writeHead(304, {'ETag': requested, 'Cache-Control':'no-store'}); res.end(); };
-    // A short validation window also covers filesystem changes outside watched roots.
-    if (requested && verifiedState?.tag === requested && verifiedState.revision === revision && Date.now() < verifiedState.until) return unchanged();
+    const canReuse = !!scanSnapshot || !manager.state.refs.length || (watchers.size > 0 && !watchError);
+    if (canReuse && requested && verifiedState?.tag === requested && verifiedState.revision === revision && Date.now() < verifiedState.until) return unchanged();
     const state = scanSnapshot ?? manager.publicState();
-    const payload = JSON.stringify({...(library ? libraryView(state) : state), background:tasks,scanRunning:scanning,
-      profiles:profiles(home), scanError:scanError || watchError, runtime:{version,node:process.execPath, cli:path.join(base,'src/cli.mjs')}});
+    const payload = JSON.stringify(view==='quick'
+      ? {...quickView(state),scanRunning:scanning,scanError:scanError||watchError}
+      : {...(view==='library'?libraryView(state):state),background:tasks,scanRunning:scanning,
+        profiles:profiles(home),scanError:scanError||watchError,runtime:{version,node:process.execPath,cli:path.join(base,'src/cli.mjs')}});
     const tag = '"' + crypto.createHash('sha256').update(payload).digest('hex') + '"';
-    verifiedStates.set(library,{revision,tag,until:Date.now()+30000});
+    verifiedStates.set(view,{revision,tag,until:Date.now()+30000});
     if (requested === tag) return unchanged();
     res.writeHead(200, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff', 'ETag':tag});
     res.end(payload);
@@ -290,7 +316,10 @@ export async function startServer({root=defaultRoot(),home=os.homedir(),port=0,w
           res.setHeader('X-SkillManager-Version',version);
           return send(200,{ready:true});
         }
-        if(req.method==='GET'&&u.pathname==='/api/state')return sendState(req,res,u.searchParams.get('view')==='library');
+        if(req.method==='GET'&&u.pathname==='/api/state'){
+          const view=u.searchParams.get('view');
+          return sendState(req,res,view==='quick'||view==='library'?view:'full');
+        }
         if(req.method==='GET'&&u.pathname==='/api/editor')
           return send(200,await write(()=>editorDocument(manager,u.searchParams.get('id'),u.searchParams.get('draft'))));
         if(req.method==='GET'&&u.pathname==='/api/skill')return send(200,manager.readSkillDocument(u.searchParams.get('id')));
@@ -331,6 +360,7 @@ export async function startServer({root=defaultRoot(),home=os.homedir(),port=0,w
         const result = await write(async () => {
           if(method==='saveDraft')return saveDraft(manager,args[0]);
           if(method==='discardDraft')return discardDraft(manager,...args);
+          if(method==='adoptDisk')return adoptDisk(manager,...args);
           if(localActions.has(method)){
             if(method==='editSkill'&&typeof args[2]!=='string')throw Error('请提供打开时的正文版本');
             if(method!=='editSkill'&&(!args[0]||typeof args[0]!=='object'))throw Error('缺少操作参数');
@@ -426,7 +456,7 @@ export async function startServer({root=defaultRoot(),home=os.homedir(),port=0,w
           try { await scan(); result.scanError = null; }
           catch (error) { result.scanError = error.message; }
         }
-        if(!['saveDraft','discardDraft','updatePersonal','recordUsage','checkSkills','healthRepair','previewDetach','previewReferenceRepair'].includes(method)&&
+        if(!['saveDraft','discardDraft','adoptDisk','updatePersonal','recordUsage','checkSkills','healthRepair','previewDetach','previewReferenceRepair'].includes(method)&&
             (method!=='skillHistory'||args[0].op==='restore')&&
             (method!=='review'||!['list','get','templates','saveTemplate','deleteTemplate','references'].includes(args[0]?.op)))background.wake();
         return send(200,{result});

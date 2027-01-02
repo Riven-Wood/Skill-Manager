@@ -5,7 +5,7 @@ const button=(op,label,cls='')=>`<button type="button" data-run="${op}" class="$
 const back=label=>button('back',label,'subtle');
 
 export function workflowRuns({body,action,repoId,native,copy,reveal,esc,icon,list,message,show}){
-  let actions={};
+  let actions={},fromRecords=false;
   function page(props,handlers){
     actions=handlers;
     show(props);
@@ -19,8 +19,9 @@ export function workflowRuns({body,action,repoId,native,copy,reveal,esc,icon,lis
     finally{body.inert=false}
   }
   function setup(flow){
+    fromRecords=false;
     const options=Object.entries(formats).map(([ext,name])=>`<option value="${ext}">${name} (.${ext})</option>`).join('');
-    page({title:'分阶段执行',field:'[name=task]',returnTo:()=>list('',flow.id),
+    page({title:'分阶段执行',field:'[name=task]',returnTo:()=>list(),
       content:`<div class="run-setup">
         <h3>${esc(flow.name)} · ${flow.steps.length} 步</h3>
         <p class="muted">每步成果都单独保存在本机，核对后再交给下一步。</p>
@@ -65,18 +66,26 @@ export function workflowRuns({body,action,repoId,native,copy,reveal,esc,icon,lis
   }
   async function records(selected){
     const {runs}=await call('list');
-    page({title:'执行记录',returnTo:()=>list(),actions:button('list','返回工作流','subtle'),
-      content:runs.length?runs.map(r=>`
+    page({title:'执行记录',returnTo:()=>list(),actions:button('list','返回工作流','subtle'),selectedId:selected,
+      records:runs.map(r=>({
+        id:r.id,
+        index:[r.title,r.workflowName].join(' ').normalize('NFKC').toLowerCase(),
+        html:`
         <button type="button" data-run="read" data-run-id="${esc(r.id)}" class="run-record">
           <span><b>${esc(r.title)}</b><small>${esc(r.workflowName)} · ${date(r.createdAt)} 创建${r.removed?' · 工作流已移除':''}</small></span>
-          <span>${r.completed?'上次已完成，打开复核':'上次停在第 '+(r.current+1)+' 步'}</span>
-        </button>`).join(''):`<div class="flow-empty">${icon('recent')}<h3>暂无执行记录</h3>
+          <span>${r.removed?'查看记录':r.completed?'上次已完成 · 查看成果':'上次停在第 '+(r.current+1)+' 步'}</span>
+        </button>`
+      })),
+      content:runs.length?'':`<div class="flow-empty">${icon('recent')}<h3>暂无执行记录</h3>
         <p>在工作流中选择“分阶段执行”后，可以在这里接着完成任务或查找成果。</p></div>`
     },{
-      list:()=>list(),read:async b=>detail(await call('read',{id:b.dataset.runId}))
+      list:()=>list(),read:async (b,current)=>{
+        const run=await call('read',{id:b.dataset.runId});
+        if(!current())return;
+        fromRecords=true;
+        detail(run);
+      }
     });
-    const target=[...body.querySelectorAll('[data-run-id]')].find(el=>el.dataset.runId===selected);
-    target?.focus();
   }
   function status(run,step,index){
     if(index===run.changedIndex)return '待复核';
@@ -174,7 +183,7 @@ export function workflowRuns({body,action,repoId,native,copy,reveal,esc,icon,lis
             `<button type="button" class="subtle run-more" data-run="more" title="步骤详情、手册和历史文件" aria-label="更多步骤操作">${icon('more')}</button>`:''}
         </div>${selected?expanded:''}</li>`;
     }).join('');
-    page({returnTo:()=>list('',run.workflowId),
+    page({returnTo:fromRecords?()=>records():()=>list(),
       heading:`<button type="button" data-run="list" class="subtle" title="返回工作流" aria-label="返回工作流">${icon('back')}</button>
         <h2 id="flow-title" title="${esc(run.title)}">${esc(run.title)}</h2>
         <span class="run-info" role="status">${progress}</span>
@@ -183,11 +192,10 @@ export function workflowRuns({body,action,repoId,native,copy,reveal,esc,icon,lis
       content:`${run.removed?'<p class="notice">原工作流已移除，仍可查看执行记录和成果。</p>':''}
         <ol class="run-timeline" aria-label="执行步骤">${stages}</ol>`
     },{
-      list:()=>list('',run.workflowId),records:()=>records(run.id),refresh,
+      list:()=>list(),records:()=>records(run.id),refresh,
       stage:b=>{
         if(Number(b.dataset.stage)===index)return;
         detail(run,Number(b.dataset.stage));
-        body.querySelector('[data-stage][aria-expanded=true]').focus({preventScroll:true});
       },
       task:()=>page({title:'任务详情',returnTo,buttons:back('返回执行'),
         content:`<div class="run-edit"><h3>${esc(run.title)}</h3>
@@ -207,6 +215,7 @@ export function workflowRuns({body,action,repoId,native,copy,reveal,esc,icon,lis
       paste:()=>editOutput(),review:async()=>review(await request('review'))
     });
     const node=body.querySelector('.run-node.chosen');
+    node.querySelector('[data-stage]').focus({preventScroll:true});
     const top=node.getBoundingClientRect().top-body.getBoundingClientRect().top;
     if(top+node.offsetHeight>body.clientHeight-12)body.scrollTop=Math.max(0,top-10);
 
@@ -323,14 +332,14 @@ export function workflowRuns({body,action,repoId,native,copy,reveal,esc,icon,lis
       if(result)field.defaultValue=result.text;
     }
   }
-  return async (b,flow)=>{
-    if(b.dataset.flow==='runs')return records();
+  async function handle(b,flow,current){
     if(b.dataset.flow==='run')return setup(flow);
     if(b.dataset.run==='locate'){
       await reveal(b.dataset.dir);
       if(!native)message('已复制文件夹路径。');
       return;
     }
-    return actions[b.dataset.run](b);
-  };
+    return actions[b.dataset.run](b,current);
+  }
+  return {records,handle};
 }

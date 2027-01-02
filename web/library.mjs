@@ -56,9 +56,11 @@ function matchRank({names,text}, term, words) {
 }
 
 const alphabet=new Intl.Collator('zh-CN',{numeric:true});
+const byName=(a,b)=>alphabet.compare(a.displayName||a.name,b.displayName||b.name)||a.id.localeCompare(b.id);
 const recentFirst=(a,b)=>(b.lastUsedAt||0)-(a.lastUsedAt||0)||(b.useCount||0)-(a.useCount||0)||
-  alphabet.compare(a.displayName||a.name,b.displayName||b.name)||a.id.localeCompare(b.id);
+  byName(a,b);
 const preferred=(a,b)=>Number(!!b.favorite)-Number(!!a.favorite)||recentFirst(a,b);
+const orders={name:byName,used:recentFirst,count:(a,b)=>(b.useCount||0)-(a.useCount||0)||recentFirst(a,b)};
 
 export function createLibrary(state,repoId,agentId='',quick=false) {
   const group=state.unifiedRepoIds||[];
@@ -180,10 +182,14 @@ export function createLibrary(state,repoId,agentId='',quick=false) {
     const parts=searchWords(term);
     return value=>matchRanges(value,term,parts);
   }
-  function results({query,category,searchScope,home}) {
+  function searchCategory(category,searchScope){
+    if (suites.has(category)||['favorites','recent','inactive','trash'].includes(category)) return category;
+    return searchScope==='library'?'all':category;
+  }
+  function results({query,category,searchScope,home,order='default'}) {
     const term = normalize(query).trim();
-    const scope = term && !suites.has(category) && searchScope==='library' && !['inactive','trash'].includes(category) ? 'all' : category;
-    const key = JSON.stringify([term,scope,home]);
+    const scope = term ? searchCategory(category,searchScope) : category;
+    const key = JSON.stringify([term,scope,home,order]);
     if (key===previousKey) return previousResult;
     const list = filter(scope);
     let result;
@@ -194,7 +200,7 @@ export function createLibrary(state,repoId,agentId='',quick=false) {
         const rank = matchRank(searchable(item),term,words);
         if (rank>=0) groups[rank].push(item);
       }
-      result = groups.flatMap(group=>group.sort(preferred));
+      result = orders[order]?groups.flat():groups.flatMap(group=>group.sort(preferred));
     } else if (home) {
       const recent = list.filter(s=>s.lastUsedAt&&!s.favorite).sort(recentFirst);
       const favorites=list.filter(s=>s.favorite).sort(recentFirst);
@@ -203,11 +209,12 @@ export function createLibrary(state,repoId,agentId='',quick=false) {
         result=recent.slice(0,3).concat(favorites).slice(0,12);
       }else result=(favorites.length?favorites:recent).slice(0,12);
     } else {
-      result = ['recent','favorites'].includes(scope) ? list.sort(recentFirst) : list;
+      result = !orders[order]&&['recent','favorites'].includes(scope) ? list.sort(recentFirst) : list;
     }
+    if(orders[order])result=result.toSorted(orders[order]);
     previousKey = key;
     previousResult = result;
     return result;
   }
-  return {state,repoId,agentId,combined,results,highlights,categoryName,descendant,menuState,suites,suiteBySkill,items,inactive,trash,byId,isInactive,isTrashed,canManage,catalog};
+  return {state,repoId,agentId,combined,results,highlights,searchCategory,categoryName,descendant,menuState,suites,suiteBySkill,items,inactive,trash,byId,isInactive,isTrashed,canManage,catalog};
 }

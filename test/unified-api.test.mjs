@@ -40,6 +40,12 @@ test('unified view, Codex inventory and quick panel share only selected librarie
   assert.deepEqual(names(ids[0],'codex'),['beta','codex']);
   assert.deepEqual(names(ids[1],'beta'),['beta','codex']);
   assert.deepEqual(names(ids[2],'third'),['third']);
+  const quick=await (await fetch(server.url+'/api/state?view=quick',{headers:{'x-skillmanager-token':server.token}})).json();
+  assert.deepEqual(quick.agents.map(a=>a.id).sort(),['beta','codex','third']);
+  for(const agent of quick.agents){
+    const panel=createLibrary(quick,agent.repoId,agent.id,true);
+    assert.deepEqual(panel.items.map(s=>s.name).sort(),names(agent.repoId,agent.id));
+  }
   const fromOther=snapshot().skills.find(s=>s.name==='beta');
   assert.equal(fromOther.codexStatus,'enabled');
   assert.equal(snapshot().catalog.items.length,0);

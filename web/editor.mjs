@@ -7,14 +7,16 @@ function differences(original,value,view) {
   while(start<before.length&&before[start]===after[start])start++;
   while(end<Math.min(before.length,after.length)-start&&before.at(-1-end)===after.at(-1-end))end++;
   const mark=document.createElement('mark');
-  mark.textContent=after.slice(start,after.length-end).join('\n')||
-    (before.length===after.length&&start===after.length?'（无变化）':'（此处有删除或空行）');
-  view.replaceChildren(after.slice(0,start).join('\n')+(start?'\n':''),mark,
-    end?'\n'+after.slice(-end).join('\n'):'');
+  mark.textContent=after.slice(start,after.length-end).join('\n');
+  if(!mark.textContent)mark.dataset.note=before.length===after.length&&start===after.length?'（无变化）':'（此处有删除或空行）';
+  const prefix=after.slice(0,start).join('\n')+(start&&start<after.length?'\n':'');
+  const suffix=end?(start+end<after.length?'\n':'')+after.slice(-end).join('\n'):'';
+  view.replaceChildren(prefix,mark,suffix);
   view.scrollTop=Math.max(0,mark.offsetTop-24);
 }
 
 export function openEditor({skillId,name,documentData,sharing,request,action,copy,refresh,toast,correction,onSaved}) {
+  const previousClose=window.requestEditorClose;
   const editor=document.createElement('dialog');
   editor.id='editor';
   editor.setAttribute('aria-labelledby','edit-heading');
@@ -25,12 +27,16 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
     <div class="drafts"><select aria-label="选择草稿"></select></div>
     <section id="compare" hidden>
       <strong>磁盘正文已变化，请核对标记的修改范围。</strong>
-      <div class="versions"><div>原始版本<pre></pre></div><div>磁盘当前版本<pre></pre></div><div>本地草稿<pre></pre></div></div>
+      <div class="versions">
+        <div>原始版本<pre tabindex="0" aria-label="原始版本"></pre></div>
+        <div>磁盘当前版本<pre tabindex="0" aria-label="磁盘当前版本"></pre></div>
+        <div>本地草稿<pre tabindex="0" aria-label="本地草稿"></pre></div>
+      </div>
       <button data-edit="adopt">采用磁盘版本…</button>
-      <span>请在下方合并修改，保存前将再次核对磁盘版本。</span>
+      <span>请在下方核对修改并选择“合并后保存”。保存前会再次核对磁盘版本。</span>
     </section>
     <textarea class="code" name="body" spellcheck="false" aria-label="技能正文"></textarea>
-    <div role="status"></div>
+    <div role="status"><span></span> <span></span></div>
     <footer>
       <button data-edit="fork" hidden>另存为新草稿</button>
       <button data-edit="copy">复制草稿</button>
@@ -49,7 +55,8 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
   document.body.append(editor);
   const find=selector=>editor.querySelector(selector);
   const button=key=>find('[data-edit="'+key+'"]');
-  const field=find('textarea'),status=find('[role=status]'),choice=find('select'),confirm=find('dialog');
+  const field=find('textarea'),choice=find('select'),confirm=find('dialog');
+  const [status,copyStatus]=editor.querySelectorAll('[role=status] span');
   const [baseView,diskView,localView]=editor.querySelectorAll('pre');
   find('header span').textContent=name;
   const url='/api/editor?id='+encodeURIComponent(skillId)+'&draft=';
@@ -77,6 +84,7 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
   function showComparison() {
     find('#compare').hidden=!conflict();
     for(const key of ['save','submit'])button(key).textContent=conflict()?'合并后保存':'保存正文';
+    button('save').title=conflict()?'核对后将合并结果写入 SKILL.md':'保存到 SKILL.md（⌘S）';
     if(!conflict())return;
     baseView.textContent=original;
     differences(original,disk.body,diskView);
@@ -93,6 +101,7 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
     original=draft?.original??disk.body;
     version=draft?.version??disk.version;
     field.value=draft?.body??original;
+    copyStatus.textContent='';
     saved=body();
     ref=draft?{id:draft.id,revision:draft.revision}:{id:crypto.randomUUID(),revision:0};
     if(!draft)await reserve(ref.id);
@@ -123,9 +132,9 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
       field.scrollTop=offset;
     }
   }
-  async function persist() {
+  async function persist(confirmRevision) {
     const text=body();
-    if(text===saved)return;
+    if(text===saved&&!confirmRevision)return;
     show('正在保存草稿…');
     const result=await action('saveDraft',[{...ref,skillId,original,version,body:text}]);
     ref={id:result.id,revision:result.revision};
@@ -133,14 +142,25 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
     button('fork').hidden=true;
     if(text===body())show('草稿已保存 · '+new Date(result.updatedAt).toLocaleTimeString());
   }
-  function flush() {
+  function flush(confirmRevision=false) {
     clearTimeout(timer);
-    const pending=writes.then(persist);
+    const pending=writes.then(()=>persist(confirmRevision));
     writes=pending.catch(error=>{
       show('草稿未保存。'+error.message+'。可以复制草稿。',true);
       button('fork').hidden=false;
     });
     return pending;
+  }
+  async function discard(adopting=false){
+    try{
+      if(adopting)return await action('adoptDisk',[skillId,disk.version,ref.revision?ref:null]);
+      if(ref.revision)await action('discardDraft',[skillId,ref]);
+    }
+    catch(error){
+      saved=null;
+      button('fork').hidden=false;
+      throw error;
+    }
   }
   function answer(value){
     resolveClose?.(value);
@@ -151,17 +171,20 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
     releaseDraft?.();
     editor.close();
     editor.remove();
-    delete window.requestEditorClose;
+    if(window.requestEditorClose===requestClose){
+      if(previousClose)window.requestEditorClose=previousClose;
+      else delete window.requestEditorClose;
+    }
     answer(true);
     if(message)toast(message);
-    refresh().catch(error=>toast(error.message));
+    refresh().catch(error=>toast((message?message+'，':'')+'技能库刷新失败。'+error.message));
   }
   function ask(mode='close') {
     if(opening&&!documentData.draft)return finish();
     if(busy||confirm.open)return;
     if(!dirty()&&!restored&&!conflict()&&mode!=='adopt'){
       return run(async()=>{
-        if(ref.revision)await action('discardDraft',[skillId,ref]);
+        await discard();
         finish();
       });
     }
@@ -174,10 +197,12 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
     confirm.showModal();
     button('back').focus();
   }
-  window.requestEditorClose=()=>{
+  async function requestClose(){
     if(busy||resolveClose)return false;
-    return new Promise(resolve=>{resolveClose=resolve;ask()});
-  };
+    const accepted=await new Promise(resolve=>{resolveClose=resolve;ask()});
+    return accepted&&(previousClose?await previousClose():true);
+  }
+  window.requestEditorClose=requestClose;
   function resume(){
     confirm.close();
     answer(false);
@@ -192,12 +217,13 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
       e.preventDefault();
       if(confirm.open){if(!busy)resume()}else ask();
     }
-    if((e.metaKey||e.ctrlKey)&&e.key==='s'&&!confirm.open){
+    if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='s'){
       e.preventDefault();
-      button('save').click();
+      if(!e.repeat&&!busy&&!confirm.open&&!conflict())button('save').click();
     }
   };
   field.oninput=()=>{
+    copyStatus.textContent='';
     show('草稿尚未保存');
     clearTimeout(timer);
     timer=setTimeout(()=>{
@@ -226,16 +252,18 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
     await flush();
     await load(await request(url+encodeURIComponent(next)));
   });
+  function matchesPreview(current){
+    if(current.version===disk.version)return true;
+    disk=current;
+    showComparison();
+    answer(false);
+    show('操作已暂停。磁盘正文有新的修改，请重新核对。',true);
+    return false;
+  }
   async function submit() {
     await flush();
     const current=await request(url);
-    if(current.version!==disk.version){
-      disk=current;
-      showComparison();
-      answer(false);
-      show('保存已暂停。磁盘正文有新的修改，请重新核对。',true);
-      return;
-    }
+    if(!matchesPreview(current))return;
     if(body()!==current.body){
       try{
         await action('editSkill',[skillId,body(),disk.version,ref.revision?ref:null]);
@@ -244,7 +272,7 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
         showComparison();
         throw error;
       }
-    } else if(ref.revision)await action('discardDraft',[skillId,ref]);
+    } else if(ref.revision&&!matchesPreview(await discard(true)))return;
     finish('已保存正文');
     onSaved?.();
   }
@@ -255,7 +283,13 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
     if(key==='back')return resume();
     if(key==='close'||key==='adopt')return ask(key);
     if(key==='copy'){
-      copy(body()).then(()=>show('已复制草稿'),error=>show(error.message,true));
+      const text=body(),id=ref.id;
+      const notify=error=>{
+        if(id!==ref.id||text!==body())return;
+        copyStatus.classList.toggle('error',!!error);
+        copyStatus.textContent=error?'复制失败。'+error.message:'已复制草稿';
+      };
+      copy(text).then(()=>notify(),notify);
       return;
     }
     if(confirm.open)confirm.close();
@@ -266,14 +300,21 @@ export function openEditor({skillId,name,documentData,sharing,request,action,cop
         saved=null;
         await flush();
       }else if(key==='save'||key==='submit')await submit();
-      else if(key==='keep'){await flush();finish('已保留草稿')}
+      else if(key==='keep'){await flush(true);finish('已保留草稿')}
       else if(key==='discard'){
-        if(ref.revision)await action('discardDraft',[skillId,ref]);
-        if(confirmMode==='adopt'){answer(false);await load(await request(url))}
-        else finish('已放弃修改');
+        if(confirmMode==='adopt'){
+          const current=await discard(true);
+          if(!matchesPreview(current))return;
+          answer(false);
+          await load(current);
+        }else{
+          await discard();
+          finish('已放弃修改');
+        }
       }
     });
   };
+  if(!correction)document.querySelector('.detail [data-do=edit]')?.focus({preventScroll:true});
   editor.showModal();
   run(()=>load(documentData)).finally(()=>{opening=false});
 }

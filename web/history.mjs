@@ -18,9 +18,12 @@ function compareText(left,right,first,second){
   let start=0,end=0;
   while(start<first.length&&first[start]===second[start])start++;
   while(end<Math.min(first.length,second.length)-start&&first.at(-1-end)===second.at(-1-end))end++;
+  // Keep both UTF-16 code units of a supplementary character inside the same text node.
+  if(first.codePointAt(start-1)>0xffff)start--;
+  if(first.codePointAt(first.length-end-1)>0xffff)end--;
   for(const [view,text] of [[left,first],[right,second]]){
     const mark=document.createElement('mark');
-    mark.textContent=text.slice(start,text.length-end)||'（空）';
+    mark.textContent=text.slice(start,text.length-end);
     view.append(text.slice(0,start),mark,text.slice(text.length-end));
     view.scrollTop=mark.offsetTop-24;
   }
@@ -67,6 +70,7 @@ export function openHistory(skillId,{state,action,refresh,toast,openReview}){
   const detail=find('.history-detail'),index=find('.history-index section'),status=find('[role=status]');
   const skill=state.skills.find(s=>s.id===skillId);
   find('header strong').textContent=skill?.name??'';
+  document.querySelector('.detail [data-do=history]')?.focus({preventScroll:true});
   dialog.showModal();
   let selected,requestId=0,busy=false,cursor;
 
@@ -109,6 +113,7 @@ export function openHistory(skillId,{state,action,refresh,toast,openReview}){
   async function preview(row){
     const seq=++requestId;
     for(const other of index.children)other.setAttribute('aria-pressed',String(other===row));
+    row.focus();
     status.className='';
     status.textContent='正在比较…';
     button('restore').disabled=true;
@@ -120,6 +125,7 @@ export function openHistory(skillId,{state,action,refresh,toast,openReview}){
       selected=data;
       status.textContent='';
       display(false);
+      detail.scrollTop=0;
     }catch(error){
       if(seq===requestId){status.className='error';status.textContent=error.message}
     }
@@ -171,6 +177,7 @@ export function openHistory(skillId,{state,action,refresh,toast,openReview}){
       retry.textContent='重新比较';
       retry.onclick=()=>preview(index.querySelector('[aria-pressed=true]'));
       status.append(retry);
+      retry.focus();
       return;
     }finally{busy=false}
     try {await refresh()}catch(error){toast('正文已恢复，刷新失败。'+error.message)}

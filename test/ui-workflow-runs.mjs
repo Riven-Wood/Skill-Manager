@@ -146,6 +146,17 @@ try{
   await flowOp('runs');
   await loc('[data-run-id]').waitFor();
   await shot('records');
+  const search=loc('[aria-label="搜索执行记录"]');
+  await search.fill('十二月 报价');
+  await search.press('Enter');
+  await btn('begin').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await search.inputValue(),'十二月 报价');
+  assert.ok(await search.evaluate(el=>el===document.activeElement));
+  await run('read');
+  await btn('begin').waitFor();
+  await page.keyboard.press('Escape');
+  assert.ok(await btn('read').evaluate(el=>el===document.activeElement));
   await run('read');
   await run('begin');
   await run('more');

@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto';
 import {startServer} from '../src/server.mjs';
 import {Manager} from '../src/core.mjs';
 import {copySkills} from '../web/copy.mjs';
+import {createLibrary} from '../web/library.mjs';
 import {expectedScope} from '../web/selection.mjs';
 
 const text=name=>'---\nname: '+name+'\ndescription: Test\n---\n'+name;
@@ -50,6 +51,32 @@ async function fixture(t) {
   return {request,action,state,alpha,beta,helper,plugin,inventory,home,root,a,b,
     restart:async()=>{await server.close();server=await start()},get manager(){return server.manager}};
 }
+
+test('快捷面板能按插件别名检索，复制前再次核对启用状态，清单异常时保留提示',async t=>{
+  const {request,action,inventory,a}=await fixture(t);
+  const state=await request('state?view=quick');
+  const open=data=>createLibrary(data,'default','codex',true);
+  const [plugin]=open(state).results({query:'tools@origin',category:'all'});
+  assert.equal(plugin.readOnly,true);
+  assert.equal(plugin.pluginName,'tools');
+  assert.equal(plugin.version,'1');
+  const copied=[];
+  const invoke=()=>copySkills({state,action,items:[plugin],agentId:'codex',repoId:'default',copy:text=>copied.push(text)});
+  await invoke();
+  assert.ok(copied[0].includes(path.join(plugin.path,'SKILL.md')));
+  inventory.skills.at(-1).enabled=false;
+  a.enabled=false;
+  await assert.rejects(invoke(),/停用/);
+  assert.equal(copied.length,1);
+  const updated=await request('state?view=quick');
+  assert.equal(updated.catalog.items.some(s=>s.id===plugin.id),false);
+  assert.equal(open(updated).items.some(s=>s.name==='alpha'),false);
+  inventory.failure=true;
+  await action('scan');
+  const failed=await request('state?view=quick');
+  assert.match(failed.catalog.warning,/清单超时/);
+  assert.deepEqual(open(failed).items,[]);
+});
 
 test('copy preserves physical paths after changing category for every checked entry, validates inventory again and records only clipboard success',async t=>{
   const f=await fixture(t),{state,alpha,beta,helper,action,request}=f;
@@ -116,6 +143,25 @@ test('favorites and successful uses survive plugin absence, disable, upgrades an
   await action('recordUsage',[item.id]);
   await f.restart();
   assert.equal((await active()).find(s=>s.id===item.id).useCount,2);
+});
+
+test('采用磁盘版本时同时核对正文和草稿，只移除已确认的草稿',async t=>{
+  const {alpha,action,request}=await fixture(t);
+  const url='editor?id='+alpha.id,first=await request(url);
+  const draft={skillId:alpha.id,id:randomUUID(),original:first.body,version:first.version,revision:0,body:'个人修改'};
+  const a=await action('saveDraft',[draft]);
+  const b=await action('saveDraft',[{...draft,id:randomUUID()}]);
+  const next=await action('saveDraft',[{...draft,...a,body:'另一窗口的修改'}]);
+  await action('editSkill',[alpha.id,text('changed'),first.version]);
+  const changed=await action('adoptDisk',[alpha.id,first.version,next]);
+  assert.equal(changed.body,text('changed'));
+  assert.equal(changed.drafts.length,2);
+  await assert.rejects(action('adoptDisk',[alpha.id,changed.version,a]),/另一窗口/);
+  assert.equal((await request(url+'&draft='+a.id)).draft.body,'另一窗口的修改');
+  const accepted=await action('adoptDisk',[alpha.id,changed.version,next]);
+  assert.equal(accepted.body,changed.body);
+  assert.deepEqual(accepted.drafts.map(item=>item.id),[b.id]);
+  assert.deepEqual((await request(url)).drafts,accepted.drafts);
 });
 
 test('two drafts survive relocation and restart, conflict on stale updates and are removed individually with a successful save',async t=>{
